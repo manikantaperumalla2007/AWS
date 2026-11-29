@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import { GetParameterCommand, PutParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { SSM_PARAMS } from "../services/api/src/lib/config.js";
+import { loadLocalEnv } from "./lib/env-file.js";
 import { awsRegion } from "./lib/stack.js";
 
 const NAME = SSM_PARAMS.apiKey;
@@ -31,6 +32,7 @@ async function main(): Promise<void> {
   const { values } = parseArgs({
     options: { rotate: { type: "boolean", default: false }, print: { type: "boolean", default: false } },
   });
+  await loadLocalEnv();
   const region = awsRegion();
   const ssm = new SSMClient({ region });
   const where = `SSM Parameter Store, ${region}: ${NAME} (Systems Manager > Parameter Store > ${NAME} > Show decrypted value)`;

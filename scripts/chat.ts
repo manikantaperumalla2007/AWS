@@ -26,7 +26,7 @@ import {
   waitForReplies,
   type ChatSession,
 } from "./lib/chat-session.js";
-import { applyGovagentEnv, profileFromEnv, readEnvFile } from "./lib/env-file.js";
+import { loadLocalEnv, profileFromEnv } from "./lib/env-file.js";
 import { colourEnabled, formatEventLine, makePalette, oneLine, type Palette } from "./lib/format.js";
 import { LOCAL_ENV_FILE, SESSION_FILE } from "./lib/paths.js";
 
@@ -293,10 +293,9 @@ async function main(): Promise<void> {
   const p = makePalette(colourEnabled());
 
   const envPath = values["profile-file"] ?? LOCAL_ENV_FILE;
-  const vars = await readEnvFile(envPath);
+  const vars = await loadLocalEnv(envPath);
   if (!vars && values["profile-file"]) throw new Error(`Profile file not found: ${envPath}`);
   if (!vars) console.log(p.yellow("No .env.local found: using an empty profile. Copy .env.local.example to .env.local."));
-  applyGovagentEnv(vars ?? {});
   const { profile, vaultOnly, invalid } = profileFromEnv(vars ?? {});
   for (const k of vaultOnly) console.log(p.yellow(`${k} ignored: ID numbers are never stored; they stay in the agent's own vault.`));
   for (const k of invalid) console.log(p.yellow(`${k} ignored: not a valid profile field name.`));

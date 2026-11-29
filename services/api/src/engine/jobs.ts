@@ -13,7 +13,7 @@ import { NON_TERMINAL_STATUSES, ctxForJob, isoNow, msSince } from "./context.js"
 import { needDetailsText } from "./details.js";
 import { logError, logEvent, sayToUser, sendStage, step } from "./say.js";
 
-export const STOP_MESSAGE = "Please stop this job.";
+const STOP_MESSAGE = "Please stop this job.";
 
 /** A QUEUED job its conversation doesn't point at yet may still be being claimed by its creator. */
 const CLAIM_GRACE_MS = 60_000;

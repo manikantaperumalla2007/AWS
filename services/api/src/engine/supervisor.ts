@@ -34,22 +34,23 @@ function waitingOnCode(job: JobRecord): boolean {
 
 /**
  * The job's chat as the LLM may see it: messages since the job's chat start,
- * replies to OTP/captcha/consent prompts hidden, profile values masked.
+ * OTP/captcha/consent prompts and the user's replies hidden, profile values masked.
  */
 export async function jobChat(deps: EngineDeps, job: JobRecord, ctx: Ctx, events: JobEventRecord[]): Promise<ChatLine[]> {
   const messages = await deps.store.lastMessages(job.conversationId, LIMITS.supervisorChatMessages, {
     afterSk: job.chatStartSk ?? undefined,
   });
-  const replySks = new Set(
+  // Code-handled prompts (PROMPTED) and the user's replies to them (USER_REPLY).
+  const codeSks = new Set(
     events
-      .filter((e) => e.kind === "USER_REPLY")
+      .filter((e) => e.meta["sensitive"] === true)
       .map((e) => e.meta["messageSk"])
       .filter((sk): sk is string => typeof sk === "string"),
   );
   // A reply to the open prompt may not be logged as USER_REPLY yet.
   const openPromptAt = waitingOnCode(job) ? job.pending!.askedAt : null;
   return messages.map((m) => {
-    const hide = replySks.has(m.sk) || (m.role === "user" && openPromptAt !== null && m.sk > openPromptAt);
+    const hide = codeSks.has(m.sk) || (m.role === "user" && openPromptAt !== null && m.sk > openPromptAt);
     return { role: m.role, text: hide ? HIDDEN_TEXT : ctx.mask(m.text) };
   });
 }

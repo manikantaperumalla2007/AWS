@@ -7,6 +7,7 @@
 // the unmasked text, which only the user sees.
 
 import {
+  ACTIVE_JOB_STATUSES,
   DoneResultSchema,
   LIMITS,
   extractLast4,
@@ -15,7 +16,6 @@ import {
   parseInstinctMessage,
   renderExtraTemplate,
   renderUserTemplate,
-  ACTIVE_JOB_STATUSES,
   type InboundMessage,
   type JobEventRecord,
   type JobPending,
@@ -34,8 +34,11 @@ import { runSupervisor } from "./supervisor.js";
 /** A screenshot this recent is the captcha Instinct is asking about. */
 const CAPTCHA_IMAGE_MAX_AGE_MS = 2 * 60_000;
 const CONSENT_QUOTE_MAX = 500;
+/** Stands in for a missing payment reference while rendering, then its sentence is removed. */
 const NO_REF = "__no_ref__";
-export const HELP_LIMIT_REPLY = "Please stop and reply FAILED: UNKNOWN with what you tried.";
+const HELP_LIMIT_REPLY = "Please stop and reply FAILED: UNKNOWN with what you tried.";
+
+type CodePendingType = Exclude<JobPending["type"], "ROUTER_QUESTION">;
 
 export async function handleInstinctMessage(deps: EngineDeps, msg: InboundMessage): Promise<void> {
   const { store } = deps;
@@ -91,7 +94,7 @@ async function onImage(
     const { needsImage: _, ...rest } = pending;
     const now = isoNow(deps);
     if (await store.updateJob(jobId, { pending: rest }, now, ["WAITING_USER"])) {
-      await sayToUser(deps, ctx, renderUserTemplate("captcha", ctx.language), [image.s3Key]);
+      await showCodePrompt(deps, ctx, jobId, "CAPTCHA", renderUserTemplate("captcha", ctx.language), [image.s3Key]);
     }
   } else if (job.status === "VERIFYING" && count >= expectedScreenshots(job.result)) {
     const done = await latestEvent(deps, jobId, "DONE");
@@ -192,7 +195,7 @@ async function askForCode(
   deps: EngineDeps,
   ctx: Ctx,
   jobId: string,
-  type: Exclude<JobPending["type"], "ROUTER_QUESTION">,
+  type: CodePendingType,
   text: string,
   attachments: string[] = [],
   needsImage = false,
@@ -200,7 +203,24 @@ async function askForCode(
   const now = isoNow(deps);
   const pending: JobPending = { type, promptToUser: text, askedAt: now, ...(needsImage ? { needsImage: true } : {}) };
   if (!(await deps.store.updateJob(jobId, { status: "WAITING_USER", pending }, now, ACTIVE_JOB_STATUSES))) return;
-  if (!needsImage) await sayToUser(deps, ctx, text, attachments);
+  if (!needsImage) await showCodePrompt(deps, ctx, jobId, type, text, attachments);
+}
+
+/**
+ * Shows an OTP/captcha/consent prompt and logs it as PROMPTED with the
+ * message's sk, so jobChat hides it from the supervisor (it quotes
+ * code-handled text such as the consent terms).
+ */
+async function showCodePrompt(
+  deps: EngineDeps,
+  ctx: Ctx,
+  jobId: string,
+  type: CodePendingType,
+  text: string,
+  attachments: string[] = [],
+): Promise<void> {
+  const saved = await sayToUser(deps, ctx, text, attachments);
+  await logEvent(deps, jobId, "system", "PROMPTED", ctx.mask(saved.text), { type, messageSk: saved.sk, sensitive: true });
 }
 
 function consentQuote(text: string): string {
@@ -257,7 +277,7 @@ async function onDone(
 }
 
 /** How many screenshots DONE promised (at least one). */
-export function expectedScreenshots(result: Record<string, unknown> | null): number {
+function expectedScreenshots(result: Record<string, unknown> | null): number {
   const shots = result?.["screenshots"];
   return Math.max(1, Array.isArray(shots) ? shots.length : 0);
 }

@@ -36,6 +36,7 @@ import {
   type OutboundMessage,
 } from "@govagent/shared";
 import { ulid } from "ulid";
+import { loadLocalEnv } from "./lib/env-file.js";
 import { formatClock } from "./lib/format.js";
 import { simulatedScreenshot } from "./lib/png.js";
 import {
@@ -190,6 +191,7 @@ async function main(): Promise<number> {
   log(`fake Instinct + WhatsApp bridge, scenario "${opts.scenario}"${opts.once ? ", one job" : ""}`);
   log("WARNING: never run this while the real WhatsApp bridge is running (both read govagent-outbound.fifo). Stop the bridge first.");
 
+  await loadLocalEnv();
   const q = await requireOutputs("OutboundQueueUrl", "InboundQueueUrl", "ScreenshotBucketName");
   const region = awsRegion();
   const sim = new Simulator(opts.scenario, new SQSClient({ region }), new S3Client({ region }), q);

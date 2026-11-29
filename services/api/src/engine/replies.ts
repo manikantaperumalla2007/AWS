@@ -11,8 +11,8 @@ import { sendToInstinct } from "./jobs.js";
 import { logEvent } from "./say.js";
 import { jobChat, runSupervisor } from "./supervisor.js";
 
-export const CONSENT_YES = "The user agrees. Continue.";
-export const CONSENT_NO = "The user does not agree. Stop and reply FAILED: USER_DECLINED.";
+const CONSENT_YES = "The user agrees. Continue.";
+const CONSENT_NO = "The user does not agree. Stop and reply FAILED: USER_DECLINED.";
 
 /** Returns false if the job was no longer waiting (another invocation got there first). */
 export async function handleReply(deps: EngineDeps, job: JobRecord, message: MessageRecord): Promise<boolean> {

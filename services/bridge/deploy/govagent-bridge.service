@@ -1,0 +1,35 @@
+# WhatsApp bridge for Gov Website Agent (services/bridge). Installed by
+# scripts/deploy-bridge.sh, which also writes /etc/govagent-bridge.env and
+# replaces /usr/bin/node below with the Node binary it finds on the host
+# (Amazon Linux 2023 may only have node-24 / node-22).
+[Unit]
+Description=Gov Website Agent WhatsApp bridge (Baileys)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=govagent
+Group=govagent
+WorkingDirectory=/var/lib/govagent-bridge
+EnvironmentFile=/etc/govagent-bridge.env
+Environment=HOME=/var/lib/govagent-bridge
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/govagent-bridge/bridge.mjs
+# Crashes restart after 10 s. Exit code 2 means "needs the operator"
+# (logged out, link replaced, pairing not completed): do not restart.
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=2
+# SIGTERM: stop polling SQS, finish the message in hand, close the socket.
+TimeoutStopSec=30
+# Hardening: only the state directory (WhatsApp credentials, pairing code) is writable.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/govagent-bridge
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

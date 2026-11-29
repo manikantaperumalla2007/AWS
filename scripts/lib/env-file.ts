@@ -6,6 +6,7 @@
 
 import { readFile } from "node:fs/promises";
 import { PROFILE_FIELD_NAME, isVaultOnlyField, normalizeFieldName } from "@govagent/shared";
+import { LOCAL_ENV_FILE } from "./paths.js";
 
 const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ESCAPES: Record<string, string> = { n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\" };
@@ -91,4 +92,11 @@ export function applyGovagentEnv(vars: Record<string, string>, env: NodeJS.Proce
   for (const [key, value] of Object.entries(vars)) {
     if (key.startsWith("GOVAGENT_") && env[key] === undefined && value !== "") env[key] = value;
   }
+}
+
+/** Reads an env file (default .env.local) if present and applies its GOVAGENT_* overrides. Returns all its variables. */
+export async function loadLocalEnv(path: string = LOCAL_ENV_FILE): Promise<Record<string, string> | null> {
+  const vars = await readEnvFile(path);
+  if (vars) applyGovagentEnv(vars);
+  return vars;
 }

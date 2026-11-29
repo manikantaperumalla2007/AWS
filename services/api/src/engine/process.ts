@@ -1,7 +1,16 @@
 // process Lambda: one user message, already saved by the api Lambda.
 // Routes it to the waiting job, a holding reply, or planning.
 
-import { renderExtraTemplate, renderUserTemplate, type ConversationRecord, type JobRecord, type Language, type MessageRecord, type ProcessEvent, type UserRecord } from "@govagent/shared";
+import {
+  renderExtraTemplate,
+  renderUserTemplate,
+  type ConversationRecord,
+  type JobRecord,
+  type Language,
+  type MessageRecord,
+  type ProcessEvent,
+  type UserRecord,
+} from "@govagent/shared";
 import type { EngineDeps } from "../lib/ports.js";
 import { ctxForJob, errorMessage, isTerminal, isoNow, makeCtx } from "./context.js";
 import { planAndStart } from "./planning.js";

@@ -13,9 +13,8 @@ import { parseArgs } from "node:util";
 import { TERMINAL_JOB_STATUSES } from "@govagent/shared";
 import type { JobResponse } from "../services/api/src/lib/api-types.js";
 import { ApiError, createApiClient, type ApiClient } from "./lib/api-client.js";
-import { applyGovagentEnv, readEnvFile } from "./lib/env-file.js";
+import { loadLocalEnv } from "./lib/env-file.js";
 import { colourEnabled, formatEventLine, formatStatusChange, makePalette, type Palette } from "./lib/format.js";
-import { LOCAL_ENV_FILE } from "./lib/paths.js";
 
 const POLL_MS = 2000;
 const USAGE = "Usage: npm run watch-job -- <jobId> [--once]";
@@ -78,7 +77,7 @@ async function main(): Promise<void> {
   const jobId = positionals[0]?.trim();
   if (!jobId || positionals.length > 1) throw new Error(USAGE);
 
-  applyGovagentEnv((await readEnvFile(LOCAL_ENV_FILE)) ?? {});
+  await loadLocalEnv();
   const p = makePalette(colourEnabled());
   const watcher = new Watcher(await createApiClient(), jobId, p);
 

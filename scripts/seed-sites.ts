@@ -12,6 +12,7 @@ import { parseArgs } from "node:util";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { DynamoStore } from "../services/api/src/lib/store-dynamo.js";
+import { loadLocalEnv } from "./lib/env-file.js";
 import { SITES_FILE } from "./lib/paths.js";
 import { validateSites } from "./lib/sites.js";
 import { awsRegion, requireOutputs } from "./lib/stack.js";
@@ -32,6 +33,8 @@ async function main(): Promise<void> {
   }
   console.log(`data/sites.json: ${result.sites.length} valid site(s): ${result.sites.map((s) => s.siteId).join(", ")}`);
   if (values["dry-run"]) return console.log("Dry run: nothing written.");
+
+  await loadLocalEnv();
 
   const t = await requireOutputs(
     "UsersTableName",

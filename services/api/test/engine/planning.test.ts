@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LlmError, PLANNING_SYSTEM_PROMPT, EXTRACT_SYSTEM_PROMPT } from "@govagent/shared";
+import { EXTRACT_SYSTEM_PROMPT, LlmError, PLANNING_SYSTEM_PROMPT, newSortKey } from "@govagent/shared";
 import { PROFILE, World, readyPlan, sup } from "./harness.js";
 
 let w: World;
@@ -70,13 +70,9 @@ describe("planning (process Lambda, no active job)", () => {
   });
 
   it("planning only reads chat after contextStartSk", async () => {
-    const old = await w.userSays.call(w, "old finished request").catch(() => "");
-    void old;
-    // The scripted LLM had no reply for the first message: it got the error template.
-    expect(await w.assistantTexts()).toEqual(["Sorry, something went wrong on my side. Please try again in a minute."]);
-    const cut = (await w.lastAssistant()).sk;
-    await w.store.releaseConversation(w.conversationId, "none", null, "x"); // no-op: nothing active
-    w.store.conversations.get(w.conversationId)!.contextStartSk = cut;
+    const oldSk = newSortKey(w.clock.now());
+    await w.store.putMessage({ conversationId: w.conversationId, sk: oldSk, role: "assistant", text: "Done, complaint filed.", attachments: [], jobId: null });
+    w.store.conversations.get(w.conversationId)!.contextStartSk = oldSk;
 
     w.llm.reply(readyPlan({ status: "clarify", message_to_user: "What should I do?" }));
     await w.userSays("thanks");
