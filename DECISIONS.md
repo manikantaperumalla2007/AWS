@@ -59,9 +59,9 @@ Relevant quota codes (Service Quotas, service `bedrock`, region `ap-south-1`):
 
 1. Deadline: PRD says Round 1 is due 30 November (tomorrow). Confirm the date, what the submission needs (working demo, video, slides?), and whether the hackathon requires Bedrock specifically.
 2. Instinct: WhatsApp number; is the Instinct-registered WhatsApp account safe to link with Baileys (ban risk, so a secondary number is better); is `instinct-context.md` available or should it be written?
-3. Saving details given in chat to the profile. Proposed (a): the planner returns extracted field values and code saves them. Alternative (b): only via `PUT /profile` or a CLI `/set` command.
+3. Saving details given in chat to the profile. **Built as (a), without touching the verbatim prompts:** when a ready plan needs fields the profile lacks, a separate small extractor call (`packages/shared/src/extract.ts`) pulls values the user clearly typed; code validates (no vault fields) and saves them. `PUT /profile` and the CLI `/set` also work. Without this, a user who types their consumer number in chat would be asked for it again forever.
 4. Leak check: match prefixes and codes as uppercase whole words, and `Instinct`/`router`/`JSON` as whole words, to avoid blocking normal text. **Implemented this way in Phase 1** (`packages/shared/src/leak-check.ts`) since it's the stated default; easy to tighten if the user objects. Also blocks `IMPROVISED:` and `PAYMENT_READY`, which the PRD list leaves out.
-5. Queues: make inbound FIFO too (stops two Instinct messages updating one job at the same time); use a unique dedup ID per outbound message instead of content-based dedup. Pending approval.
+5. Queues: **built as proposed** (user said to build on the defaults): inbound is FIFO too, one message group, so Instinct messages are handled one at a time and in order; outbound uses a unique dedup ID per message (content-based dedup would silently drop a second identical reply such as "confirm" within 5 minutes); inbound dedups on the WhatsApp message id.
 6. $25/month budget alert: user skipped it for now. Revisit before Phase 2 deploys anything that runs all the time (EC2).
 7. Demo portal details (needed by Phase 6; earlier is better).
 8. Bedrock: support case opened (see the Bedrock unblock log); waiting on AWS. Re-check with `scripts/preflight.sh`. Do the Anthropic use-case form again once AWS replies.
@@ -90,4 +90,17 @@ Choices made in Phase 1 (PRD left them open):
 - The supervisor input builder refuses an OTP/CAPTCHA/CONSENT/PAYMENT event as the latest event, and blanks those events (and anything marked `sensitive`, e.g. the user's OTP reply) in the job history it shows the LLM.
 - Progress stages never go backwards (no "Logging in..." after "Filling in your details..."); "logging in"/"signing in" also count, not only "log in".
 - `{last4}`: taken from masked numbers like `XXXXXX4821` or "ending 4821"; dropped from the OTP message when not found.
+
+## Phases 2-5 design (2026-11-29)
+
+The user asked to keep building ("build on whatever done; if AWS is stopping, build it a different way"). Only Bedrock is blocked; every other AWS service works, so everything except the LLM stays on AWS.
+
+- Account limits found: Lambda concurrency 10 (new-account limit), so no function gets reserved concurrency; EC2 8 vCPUs (bridge `t3.small` fits; dry-run launch succeeded).
+- Contracts: `services/api/src/lib/ports.ts` (Store and adapters), `config.ts` (env and SSM names), `api-types.ts` (HTTP shapes), `packages/shared/src/queue-messages.ts` (SQS bodies). Engine rules: `docs/ENGINE.md`.
+- Planning only reads chat after the last finished job (`conversation.contextStartSk`), so "thanks" after a job doesn't re-plan the old task.
+- Extra user templates beyond Appendix E (`packages/shared/src/extra-templates.ts`): queued, need_details, stuck, timeout_instinct, payment_no_details, error. Same style rules.
+- Consent check is keyword-based and leans to "no": agreement needs a yes-word and no no-word ("not ok" is a no).
+- Screenshots from the bridge are stored under the job id of the last task message the bridge sent (the bridge can't read DynamoDB); the inbound Lambda attaches them to whichever job holds the lock.
+- `scripts/fake-instinct.ts` simulates Instinct + WhatsApp so the whole backend can be tested before the WhatsApp account is linked. It is a test tool, not part of the product; never run it at the same time as the real bridge.
+- `/govagent/api-key` is created by `scripts/create-api-key.ts` and never printed unless `--print` is passed; the CLI reads it from SSM.
 
