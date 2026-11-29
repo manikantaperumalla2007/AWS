@@ -104,3 +104,10 @@ The user asked to keep building ("build on whatever done; if AWS is stopping, bu
 - `scripts/fake-instinct.ts` simulates Instinct + WhatsApp so the whole backend can be tested before the WhatsApp account is linked. It is a test tool, not part of the product; never run it at the same time as the real bridge.
 - `/govagent/api-key` is created by `scripts/create-api-key.ts` and never printed unless `--print` is passed; the CLI reads it from SSM.
 
+
+## Deployed (2026-11-29, user approved "Deploy everything")
+
+- `GovAgentStack` deployed to ap-south-1 in about 3.5 minutes; 68 resources. API URL: `https://exkm5xcvge.execute-api.ap-south-1.amazonaws.com`. Bridge EC2 `i-0f36d28a142e2bf51` (t3.small, Node 24.22.3 from `nodejs24`, online in SSM).
+- `/govagent/api-key` created with `npm run create-api-key` (SecureString, never printed). Sites seeded from `data/sites.json` (placeholder entry).
+- Real-AWS check: API without a key returns 401; `npm run chat -- --say ...` went CLI -> API -> api Lambda -> process Lambda -> reply in the messages table -> CLI. Planning failed only because `/govagent/gemini-api-key` doesn't exist yet (`ParameterNotFound`), and the user got the `error` template, as designed.
+- Cost while running: EC2 about $22/month (stop it when not testing; stopped it costs about $2/month for the disk); everything else under $1/month at test volume. Teardown: `cd infra && npx cdk destroy`.
