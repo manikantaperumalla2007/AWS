@@ -4,6 +4,8 @@
 //
 // All non-key attribute names in expressions go through #placeholders, so
 // reserved words (status, from, text, kind, language, region...) are safe.
+// DynamoDB rejects placeholders an expression doesn't use, so names and values
+// are only declared when the expression references them.
 // Base-table reads are strongly consistent: the engine re-reads right after
 // conditional writes from other Lambdas and must see them.
 
@@ -59,23 +61,24 @@ async function unlessConditionFails<T>(request: Promise<T>): Promise<T | null> {
 }
 
 /**
- * Builds "SET #a0 = :a0, ..." clauses for a plain attribute map. Indexed
- * placeholders keep any attribute name valid; undefined values are skipped
- * (an expression must not reference a value the marshaller removed).
+ * Builds "#x = :x" SET clauses for a plain attribute map, registering each
+ * placeholder under `tag(attr, i)`. Undefined values are skipped: an
+ * expression must not reference a value the marshaller removed.
  */
 function setClauses(
   attrs: Record<string, unknown>,
-  names: Record<string, string>,
-  values: Record<string, unknown>,
+  exprNames: Record<string, string>,
+  exprValues: Record<string, unknown>,
+  tag: (attr: string, i: number) => string,
   render: (attr: string, name: string, value: string) => string = (_a, n, v) => `${n} = ${v}`,
 ): string[] {
   const clauses: string[] = [];
   for (const [attr, value] of Object.entries(attrs)) {
     if (value === undefined) continue;
-    const i = clauses.length;
-    names[`#a${i}`] = attr;
-    values[`:a${i}`] = value;
-    clauses.push(render(attr, `#a${i}`, `:a${i}`));
+    const t = tag(attr, clauses.length);
+    exprNames[`#${t}`] = attr;
+    exprValues[`:${t}`] = value;
+    clauses.push(render(attr, `#${t}`, `:${t}`));
   }
   return clauses;
 }
@@ -114,7 +117,7 @@ export class DynamoStore implements Store {
     return items.slice(0, limit);
   }
 
-  /** Ascending range query on a "<pk> + sk" table, optionally after a sort key. */
+  /** Range query on a "<pk> + sk" table, ascending unless newestFirst, optionally only sk > afterSk. */
   private rangeQuery(
     table: string,
     pkName: string,
@@ -126,8 +129,8 @@ export class DynamoStore implements Store {
     return this.query(
       {
         TableName: table,
-        KeyConditionExpression: `#pk = :pk${after ? " AND #sk > :afterSk" : ""}`,
-        ExpressionAttributeNames: { "#pk": pkName, "#sk": "sk" },
+        KeyConditionExpression: after ? "#pk = :pk AND #sk > :afterSk" : "#pk = :pk",
+        ExpressionAttributeNames: { "#pk": pkName, ...(after ? { "#sk": "sk" } : {}) },
         ExpressionAttributeValues: { ":pk": pk, ...(after ? { ":afterSk": opts.afterSk } : {}) },
         ScanIndexForward: !opts.newestFirst,
         ConsistentRead: true,
@@ -338,18 +341,20 @@ export class DynamoStore implements Store {
     if (jobId === LOCK_ITEM_ID) return null;
     // "IN ()" is invalid; an empty allow-list can never match anyway.
     if (expectStatus?.length === 0) return null;
+    // JobPatch keys are plain identifiers, so each can be its own placeholder
+    // (#status in the patch and in the condition is then the same name).
     const exprNames: Record<string, string> = names("updatedAt");
-    const exprValues: Record<string, unknown> = { ":at": at };
-    const sets = [...setClauses(patch, exprNames, exprValues), "#updatedAt = :at"];
+    const exprValues: Record<string, unknown> = { ":updatedAt": at };
+    const sets = [...setClauses(patch, exprNames, exprValues, (attr) => attr), "#updatedAt = :updatedAt"];
 
     let condition = "attribute_exists(jobId)";
     if (expectStatus) {
       exprNames["#status"] = "status";
-      const statusValues = expectStatus.map((status, i) => {
+      const allowed = expectStatus.map((status, i) => {
         exprValues[`:s${i}`] = status;
         return `:s${i}`;
       });
-      condition += ` AND #status IN (${statusValues.join(", ")})`;
+      condition += ` AND #status IN (${allowed.join(", ")})`;
     }
 
     const out = await unlessConditionFails(
@@ -423,6 +428,7 @@ export class DynamoStore implements Store {
   }
 
   async jobsByStatus(status: JobStatus, limit = 25): Promise<JobRecord[]> {
+    // GSIs can't be read consistently, hence no ConsistentRead here.
     const items = await this.query(
       {
         TableName: this.tables.jobs,
@@ -513,11 +519,16 @@ export class DynamoStore implements Store {
   async putSite(site: SiteEntry): Promise<void> {
     // UpdateItem instead of PutItem so improvisations logged by past jobs survive a re-seed.
     // A SiteRecord passed in only supplies improvisations if the site has none yet.
+    // Indexed placeholders: SiteEntry keys contain underscores (task_types...).
     const { siteId, ...attrs } = site as SiteRecord;
     const exprNames: Record<string, string> = {};
     const exprValues: Record<string, unknown> = {};
-    const sets = setClauses(attrs, exprNames, exprValues, (attr, n, v) =>
-      attr === "improvisations" ? `${n} = if_not_exists(${n}, ${v})` : `${n} = ${v}`,
+    const sets = setClauses(
+      attrs,
+      exprNames,
+      exprValues,
+      (_attr, i) => `a${i}`,
+      (attr, n, v) => (attr === "improvisations" ? `${n} = if_not_exists(${n}, ${v})` : `${n} = ${v}`),
     );
     await this.doc.send(
       new UpdateCommand({

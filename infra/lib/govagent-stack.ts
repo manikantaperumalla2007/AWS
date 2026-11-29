@@ -1,0 +1,379 @@
+// GovAgentStack: every AWS resource of the MVP (PRD Phase 2, Sections 4, 6, 7, 11).
+// Env var and SSM names come from services/api/src/lib/config.ts, the contract
+// with the Lambdas; output ids are the contract with the scripts and the
+// bridge deploy script.
+
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as cdk from "aws-cdk-lib";
+import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
+import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as ec2 from "aws-cdk-lib/aws-ec2";
+import * as events from "aws-cdk-lib/aws-events";
+import * as targets from "aws-cdk-lib/aws-events-targets";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import { SqsEventSource } from "aws-cdk-lib/aws-lambda-event-sources";
+import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as s3 from "aws-cdk-lib/aws-s3";
+import * as sqs from "aws-cdk-lib/aws-sqs";
+import * as ssm from "aws-cdk-lib/aws-ssm";
+import type { Construct } from "constructs";
+import { ENV, SSM_PARAMS } from "../../services/api/src/lib/config.js";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const HANDLERS_DIR = path.join(REPO_ROOT, "services/api/src/handlers");
+
+const { Duration, RemovalPolicy } = cdk;
+
+// ---------------------------------------------------------------- config
+
+export const ROUTER_PROVIDERS = ["gemini", "bedrock"] as const;
+export type RouterProvider = (typeof ROUTER_PROVIDERS)[number];
+
+/** Deploy-time settings, from cdk.json context (override with `-c key=value`). */
+export interface GovAgentConfig {
+  routerProvider: RouterProvider;
+  routerModelId: string;
+  /** Gemini thinking level, e.g. "LOW"; empty = not set. */
+  routerThinkingLevel: string;
+  /** WhatsApp JID of Instinct, read by the bridge from SSM. */
+  instinctJid: string;
+  createBridge: boolean;
+  bridgeInstanceType: string;
+}
+
+/** Reads and checks the context. Values given with -c arrive as strings, so booleans accept "true"/"false". */
+export function configFromContext(scope: Construct): GovAgentConfig {
+  const read = (key: string, required: boolean): string => {
+    const raw: unknown = scope.node.tryGetContext(key);
+    const value = raw === undefined || raw === null ? "" : String(raw).trim();
+    if (required && !value) throw new Error(`CDK context "${key}" is missing: set it in cdk.json or pass -c ${key}=...`);
+    return value;
+  };
+
+  const routerProvider = read("routerProvider", true).toLowerCase();
+  if (!(ROUTER_PROVIDERS as readonly string[]).includes(routerProvider)) {
+    throw new Error(`CDK context "routerProvider" must be one of ${ROUTER_PROVIDERS.join(", ")}, got "${routerProvider}"`);
+  }
+  const createBridge = read("createBridge", true).toLowerCase();
+  if (createBridge !== "true" && createBridge !== "false") {
+    throw new Error(`CDK context "createBridge" must be true or false, got "${createBridge}"`);
+  }
+  return {
+    routerProvider: routerProvider as RouterProvider,
+    routerModelId: read("routerModelId", true),
+    routerThinkingLevel: read("routerThinkingLevel", false),
+    instinctJid: read("instinctJid", true),
+    createBridge: createBridge === "true",
+    bridgeInstanceType: read("bridgeInstanceType", true),
+  };
+}
+
+// ---------------------------------------------------------------- constants
+
+const FUNCTION_TIMEOUT_SECONDS = { api: 10, process: 90, inbound: 90, sweeper: 90 } as const;
+type FunctionKey = keyof typeof FUNCTION_TIMEOUT_SECONDS;
+
+/** Section 6 routes; all go to the api Lambda. */
+const API_ROUTES: ReadonlyArray<readonly [apigwv2.HttpMethod, string]> = [
+  [apigwv2.HttpMethod.POST, "/users"],
+  [apigwv2.HttpMethod.PUT, "/users/{userId}/profile"],
+  [apigwv2.HttpMethod.POST, "/conversations"],
+  [apigwv2.HttpMethod.POST, "/conversations/{id}/messages"],
+  [apigwv2.HttpMethod.GET, "/conversations/{id}/messages"],
+  [apigwv2.HttpMethod.GET, "/jobs/{jobId}"],
+  [apigwv2.HttpMethod.GET, "/jobs/{jobId}/events"],
+];
+
+/** esbuild runs locally (no Docker). ESM output needs `require` shimmed for CommonJS deps; the SDK is bundled so its version is the one we test with. */
+const BUNDLING: nodejs.BundlingOptions = {
+  format: nodejs.OutputFormat.ESM,
+  target: "node24",
+  minify: true,
+  sourceMap: true,
+  mainFields: ["module", "main"],
+  banner: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
+  bundleAwsSDK: true,
+  forceDockerBundling: false,
+};
+
+const FIFO_QUEUE: Pick<sqs.QueueProps, "fifo" | "contentBasedDeduplication" | "encryption" | "enforceSSL"> = {
+  fifo: true,
+  // Outbound uses a unique dedup id per message, inbound the WhatsApp message id (DECISIONS.md, question 5).
+  contentBasedDeduplication: false,
+  encryption: sqs.QueueEncryption.SQS_MANAGED,
+  enforceSSL: true,
+};
+
+/** Bridge host setup only; the bridge deploy script installs the app, env file and systemd unit later via SSM. */
+const BRIDGE_USER_DATA = [
+  "set -euxo pipefail",
+  "dnf install -y nodejs24 || dnf install -y nodejs22",
+  "id -u govagent >/dev/null 2>&1 || useradd --system --home-dir /opt/govagent-bridge --shell /sbin/nologin govagent",
+  "install -d -o govagent -g govagent -m 755 /opt/govagent-bridge",
+  "install -d -o govagent -g govagent -m 700 /var/lib/govagent-bridge",
+  "install -d -o govagent -g govagent -m 700 /var/lib/govagent-bridge/auth_info",
+];
+
+// ---------------------------------------------------------------- stack
+
+export interface GovAgentStackProps extends cdk.StackProps {
+  config: GovAgentConfig;
+}
+
+export class GovAgentStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props: GovAgentStackProps) {
+    super(scope, id, props);
+    const { config } = props;
+
+    // DynamoDB (Section 4). The Instinct lock item lives in the jobs table.
+    const users = this.table("UsersTable", "govagent-users", "userId");
+    const conversations = this.table("ConversationsTable", "govagent-conversations", "conversationId");
+    const messages = this.table("MessagesTable", "govagent-messages", "conversationId", "sk");
+    const jobs = this.table("JobsTable", "govagent-jobs", "jobId");
+    jobs.addGlobalSecondaryIndex({
+      indexName: "byStatus",
+      partitionKey: { name: "status", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "createdAt", type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
+    const jobEvents = this.table("JobEventsTable", "govagent-job-events", "jobId", "sk");
+    const sites = this.table("SitesTable", "govagent-sites", "siteId");
+
+    // Screenshots (Section 4, 7): kept 7 days. "bridge/" holds the bridge build and never expires.
+    const bucket = new s3.Bucket(this, "ScreenshotBucket", {
+      bucketName: `govagent-screenshots-${this.account}-${this.region}`,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      lifecycleRules: [{ id: "expire-job-screenshots", prefix: "jobs/", expiration: Duration.days(7) }],
+      autoDeleteObjects: true,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+
+    // Queues: both FIFO with one message group, so Instinct traffic stays in order.
+    const outbound = new sqs.Queue(this, "OutboundQueue", {
+      ...FIFO_QUEUE,
+      queueName: "govagent-outbound.fifo",
+      visibilityTimeout: Duration.seconds(60),
+      retentionPeriod: Duration.days(4),
+      deadLetterQueue: { queue: this.deadLetterQueue("OutboundDlq", "govagent-outbound-dlq.fifo"), maxReceiveCount: 5 },
+    });
+    const inbound = new sqs.Queue(this, "InboundQueue", {
+      ...FIFO_QUEUE,
+      queueName: "govagent-inbound.fifo",
+      // 6x the inbound Lambda timeout, the AWS guidance for SQS event sources.
+      visibilityTimeout: Duration.seconds(FUNCTION_TIMEOUT_SECONDS.inbound * 6),
+      deadLetterQueue: { queue: this.deadLetterQueue("InboundDlq", "govagent-inbound-dlq.fifo"), maxReceiveCount: 3 },
+    });
+
+    // Lambdas. No reserved concurrency: the account limit is 10 in total.
+    const commonEnv: Record<string, string> = {
+      [ENV.TABLE_USERS]: users.tableName,
+      [ENV.TABLE_CONVERSATIONS]: conversations.tableName,
+      [ENV.TABLE_MESSAGES]: messages.tableName,
+      [ENV.TABLE_JOBS]: jobs.tableName,
+      [ENV.TABLE_JOB_EVENTS]: jobEvents.tableName,
+      [ENV.TABLE_SITES]: sites.tableName,
+      [ENV.OUTBOUND_QUEUE_URL]: outbound.queueUrl,
+      [ENV.SCREENSHOT_BUCKET]: bucket.bucketName,
+      [ENV.API_KEY_PARAM]: SSM_PARAMS.apiKey,
+      [ENV.ROUTER_PROVIDER]: config.routerProvider,
+      [ENV.ROUTER_MODEL_ID]: config.routerModelId,
+      ...(config.routerThinkingLevel ? { [ENV.ROUTER_THINKING_LEVEL]: config.routerThinkingLevel } : {}),
+      [ENV.GEMINI_API_KEY_PARAM]: SSM_PARAMS.geminiApiKey,
+      NODE_OPTIONS: "--enable-source-maps",
+    };
+    const processFn = this.nodeFunction("process", commonEnv);
+    const inboundFn = this.nodeFunction("inbound", commonEnv);
+    // A failed sweep is redone by the next run a minute later; async retries would only overlap it.
+    const sweeperFn = this.nodeFunction("sweeper", commonEnv, { retryAttempts: 0 });
+    const apiFn = this.nodeFunction("api", { ...commonEnv, [ENV.PROCESS_FUNCTION_NAME]: processFn.functionName });
+
+    // IAM: the engine Lambdas (process, inbound, sweeper) share the job tables, outbound queue and router LLM.
+    const routerLlm = [
+      this.ssmGetParameter(SSM_PARAMS.geminiApiKey),
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+        resources: [
+          this.formatArn({ service: "bedrock", region: "*", resource: "inference-profile", resourceName: "*" }),
+          this.formatArn({ service: "bedrock", region: "*", account: "", resource: "foundation-model", resourceName: "*" }),
+        ],
+      }),
+    ];
+    for (const fn of [processFn, inboundFn, sweeperFn]) {
+      for (const table of [users, conversations, messages, jobs, jobEvents]) table.grantReadWriteData(fn);
+      outbound.grantSendMessages(fn);
+      for (const statement of routerLlm) fn.addToRolePolicy(statement);
+    }
+    sites.grantReadData(processFn);
+    sites.grantReadWriteData(inboundFn); // IMPROVISED notes are appended to the site
+    sites.grantReadWriteData(sweeperFn);
+
+    for (const table of [users, conversations, messages]) table.grantReadWriteData(apiFn);
+    for (const table of [jobs, jobEvents]) table.grantReadData(apiFn);
+    processFn.grantInvoke(apiFn);
+    apiFn.addToRolePolicy(this.ssmGetParameter(SSM_PARAMS.apiKey));
+    // Presigned screenshot URLs are signed with the api role, so it needs read access to them.
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["s3:GetObject"], resources: [bucket.arnForObjects("jobs/*")] }));
+
+    // Triggers: inbound queue (one Instinct message at a time) and the 1-minute sweeper.
+    inboundFn.addEventSource(new SqsEventSource(inbound, { batchSize: 1 }));
+    new events.Rule(this, "SweeperSchedule", {
+      schedule: events.Schedule.rate(Duration.minutes(1)),
+      targets: [new targets.LambdaFunction(sweeperFn)],
+    });
+
+    // HTTP API (Section 6). The api Lambda checks x-api-key itself.
+    const httpApi = new apigwv2.HttpApi(this, "HttpApi", {
+      apiName: "govagent-api",
+      corsPreflight: {
+        allowOrigins: ["*"],
+        allowHeaders: ["content-type", "x-api-key"],
+        allowMethods: [
+          apigwv2.CorsHttpMethod.GET,
+          apigwv2.CorsHttpMethod.POST,
+          apigwv2.CorsHttpMethod.PUT,
+          apigwv2.CorsHttpMethod.OPTIONS,
+        ],
+      },
+    });
+    const integration = new HttpLambdaIntegration("ApiIntegration", apiFn);
+    for (const [method, routePath] of API_ROUTES) httpApi.addRoutes({ path: routePath, methods: [method], integration });
+    // HttpApi has no throttle prop for its auto-created stage, so set it on the CfnStage.
+    const stage = httpApi.defaultStage?.node.defaultChild;
+    if (!(stage instanceof apigwv2.CfnStage)) throw new Error("HTTP API default stage was not created");
+    stage.defaultRouteSettings = { throttlingRateLimit: 10, throttlingBurstLimit: 20 };
+
+    // Plain String parameters. The SecureStrings (/govagent/api-key, /govagent/gemini-api-key)
+    // are created outside CloudFormation, which cannot create SecureStrings.
+    new ssm.StringParameter(this, "InstinctJidParam", { parameterName: SSM_PARAMS.instinctJid, stringValue: config.instinctJid });
+    new ssm.StringParameter(this, "RouterModelIdParam", { parameterName: SSM_PARAMS.routerModelId, stringValue: config.routerModelId });
+    new ssm.StringParameter(this, "RouterProviderParam", {
+      parameterName: SSM_PARAMS.routerProvider,
+      stringValue: config.routerProvider,
+    });
+
+    const bridge = config.createBridge ? this.bridge(config.bridgeInstanceType, { bucket, outbound, inbound }) : null;
+
+    const outputs: Record<string, string> = {
+      ApiUrl: httpApi.apiEndpoint,
+      OutboundQueueUrl: outbound.queueUrl,
+      InboundQueueUrl: inbound.queueUrl,
+      ScreenshotBucketName: bucket.bucketName,
+      ...(bridge ? { BridgeInstanceId: bridge.instanceId } : {}),
+      UsersTableName: users.tableName,
+      ConversationsTableName: conversations.tableName,
+      MessagesTableName: messages.tableName,
+      JobsTableName: jobs.tableName,
+      JobEventsTableName: jobEvents.tableName,
+      SitesTableName: sites.tableName,
+      ProcessFunctionName: processFn.functionName,
+      Region: this.region,
+    };
+    for (const [outputId, value] of Object.entries(outputs)) new cdk.CfnOutput(this, outputId, { value });
+  }
+
+  private table(id: string, tableName: string, partitionKey: string, sortKey?: string): dynamodb.Table {
+    return new dynamodb.Table(this, id, {
+      tableName,
+      partitionKey: { name: partitionKey, type: dynamodb.AttributeType.STRING },
+      ...(sortKey ? { sortKey: { name: sortKey, type: dynamodb.AttributeType.STRING } } : {}),
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+  }
+
+  private deadLetterQueue(id: string, queueName: string): sqs.Queue {
+    // Longest retention, so failed messages can still be inspected days later.
+    return new sqs.Queue(this, id, { ...FIFO_QUEUE, queueName, retentionPeriod: Duration.days(14) });
+  }
+
+  private nodeFunction(
+    key: FunctionKey,
+    environment: Record<string, string>,
+    extra: Pick<nodejs.NodejsFunctionProps, "retryAttempts"> = {},
+  ): nodejs.NodejsFunction {
+    const name = `govagent-${key}`;
+    const construct = key.charAt(0).toUpperCase() + key.slice(1);
+    const logGroup = new logs.LogGroup(this, `${construct}Logs`, {
+      logGroupName: `/aws/lambda/${name}`,
+      retention: logs.RetentionDays.ONE_WEEK,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    return new nodejs.NodejsFunction(this, `${construct}Function`, {
+      functionName: name,
+      entry: path.join(HANDLERS_DIR, `${key}.ts`),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_24_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 512,
+      timeout: Duration.seconds(FUNCTION_TIMEOUT_SECONDS[key]),
+      projectRoot: REPO_ROOT,
+      depsLockFilePath: path.join(REPO_ROOT, "package-lock.json"),
+      bundling: BUNDLING,
+      logGroup,
+      environment,
+      ...extra,
+    });
+  }
+
+  private ssmGetParameter(parameterName: string): iam.PolicyStatement {
+    return new iam.PolicyStatement({
+      actions: ["ssm:GetParameter"],
+      resources: [this.formatArn({ service: "ssm", resource: "parameter", resourceName: parameterName.replace(/^\//, "") })],
+    });
+  }
+
+  /** WhatsApp bridge host (Phase 4): default VPC, public IP for egress, no inbound ports, SSM Session Manager only. */
+  private bridge(
+    instanceType: string,
+    { bucket, outbound, inbound }: { bucket: s3.IBucket; outbound: sqs.IQueue; inbound: sqs.IQueue },
+  ): ec2.Instance {
+    const vpc = ec2.Vpc.fromLookup(this, "DefaultVpc", { isDefault: true });
+    const securityGroup = new ec2.SecurityGroup(this, "BridgeSecurityGroup", {
+      vpc,
+      description: "GovAgent WhatsApp bridge: outbound only, no inbound rules",
+      allowAllOutbound: true,
+    });
+
+    const role = new iam.Role(this, "BridgeRole", {
+      assumedBy: new iam.ServicePrincipal("ec2.amazonaws.com"),
+      managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName("AmazonSSMManagedInstanceCore")],
+    });
+    const allow = (actions: string[], resources: string[]): void => {
+      role.addToPolicy(new iam.PolicyStatement({ actions, resources }));
+    };
+    allow(["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"], [outbound.queueArn]);
+    allow(["sqs:SendMessage", "sqs:GetQueueAttributes"], [inbound.queueArn]);
+    allow(["s3:PutObject"], [bucket.arnForObjects("jobs/*")]);
+    allow(["s3:GetObject"], [bucket.arnForObjects("bridge/*")]);
+    allow(["ssm:GetParameter"], [this.formatArn({ service: "ssm", resource: "parameter", resourceName: "govagent/*" })]);
+
+    const userData = ec2.UserData.forLinux();
+    userData.addCommands(...BRIDGE_USER_DATA);
+
+    return new ec2.Instance(this, "BridgeInstance", {
+      vpc,
+      vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
+      associatePublicIpAddress: true,
+      instanceType: new ec2.InstanceType(instanceType),
+      // Cached in cdk.context.json: an AMI resolved at every deploy would replace the
+      // instance whenever AWS ships a new one, wiping the WhatsApp login in auth_info.
+      machineImage: ec2.MachineImage.latestAmazonLinux2023({ cpuType: ec2.AmazonLinuxCpuType.X86_64, cachedInContext: true }),
+      requireImdsv2: true,
+      blockDevices: [
+        {
+          deviceName: "/dev/xvda",
+          volume: ec2.BlockDeviceVolume.ebs(20, { volumeType: ec2.EbsDeviceVolumeType.GP3, encrypted: true }),
+        },
+      ],
+      securityGroup,
+      role,
+      userData,
+    });
+  }
+}
