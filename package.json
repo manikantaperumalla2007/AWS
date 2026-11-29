@@ -23,7 +23,8 @@
     "watch-job": "tsx scripts/watch-job.ts",
     "fake-instinct": "tsx scripts/fake-instinct.ts",
     "deploy-bridge": "bash scripts/deploy-bridge.sh",
-    "bridge-logs": "bash scripts/bridge-logs.sh"
+    "bridge-logs": "bash scripts/bridge-logs.sh",
+    "instinct-rulebook": "tsx scripts/instinct-rulebook.ts"
   },
   "devDependencies": {
     "@aws-sdk/client-cloudformation": "3.1169.0",

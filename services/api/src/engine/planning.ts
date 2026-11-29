@@ -9,6 +9,7 @@ import {
   detectLanguage,
   newJobId,
   redactIds,
+  trustedSite,
   renderExtraTemplate,
   renderUserTemplate,
   type ChatLine,
@@ -49,15 +50,17 @@ export async function planAndStart(deps: EngineDeps, conversation: ConversationR
   let plan: PlanningOutput;
   let attempts: number;
   try {
+    const sites = await store.listSites();
     const input = buildPlanningInput({
       conversation: chat.planner,
-      sites: await store.listSites(),
+      sites,
       profile: user.profile,
       languageHint: language,
     });
     const res = await callJson(await deps.llm(), { system: PLANNING_SYSTEM_PROMPT, input, schema: PlanningOutputSchema });
     // Light models label plain English as Hinglish: the user's own words decide the template language.
-    plan = { ...res.data, language };
+    // Guardrail: Instinct is only pointed at a registry site or an official government address.
+    plan = { ...res.data, language, ...trustedSite(res.data, sites) };
     attempts = res.attempts;
   } catch (err) {
     deps.log.error("planning failed", { conversationId, message: errorMessage(err) });

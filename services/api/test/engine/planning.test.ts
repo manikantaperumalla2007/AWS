@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXTRACT_SYSTEM_PROMPT, LlmError, PLANNING_SYSTEM_PROMPT, newSortKey, type JobRecord } from "@govagent/shared";
-import { PAYMENT_READY, PROFILE, SECOND, World, readyPlan, sup } from "./harness.js";
+import { PAYMENT_READY, PROFILE, SECOND, SITE, World, readyPlan, sup } from "./harness.js";
 
 let w: World;
 beforeEach(async () => {
@@ -50,6 +50,23 @@ describe("planning (process Lambda, no active job)", () => {
     const input = w.llm.input(0);
     expect(w.llm.requests[0]!.system).toBe(PLANNING_SYSTEM_PROMPT);
     expect(input["profile_fields"]).toEqual(["address", "consumer_number", "email", "full_name", "mobile"]);
+  });
+
+  it("sends Instinct to the registry's address, never to one the planner invented", async () => {
+    w.llm.reply(readyPlan({ site_id: null, start_url: "https://www.tsspdcl.com/" }));
+    await w.userSays("My electricity bill is wrong, please file a complaint");
+    const jobId = (await w.store.getConversation(w.conversationId))!.activeJobId!;
+    expect((await w.job(jobId)).plan).toMatchObject({ site_id: null, start_url: null });
+    expect(w.outbound.last()!.text).toContain("SITE: Find the official site for: State electricity distribution company");
+    expect(w.outbound.last()!.text).not.toContain("tsspdcl");
+  });
+
+  it("a registry site's address comes from the registry, not the planner's copy", async () => {
+    w.llm.reply(readyPlan({ start_url: "https://typo.example/complaint" }));
+    await w.userSays("My electricity bill is wrong, please file a complaint");
+    const jobId = (await w.store.getConversation(w.conversationId))!.activeJobId!;
+    expect((await w.job(jobId)).plan.start_url).toBe(SITE.start_url);
+    expect(w.outbound.last()!.text).not.toContain("typo.example");
   });
 
   it("clarify: asks the question, no job", async () => {

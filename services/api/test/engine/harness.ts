@@ -109,7 +109,7 @@ export const PROFILE = {
   consumer_number: "170012345678",
 };
 
-const SITE: SiteEntry = {
+export const SITE: SiteEntry = {
   siteId: "elec_complaint_mh",
   authority: "State electricity distribution company",
   region: { state: "Maharashtra", districts: ["Pune"] },
