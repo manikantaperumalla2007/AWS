@@ -27,6 +27,8 @@ export const SSM_PARAMS = {
   routerModelId: "/govagent/router-model-id",
   routerProvider: "/govagent/router-provider",
   geminiApiKey: "/govagent/gemini-api-key",
+  /** Phone number the WhatsApp bridge links to (pairing code), written by scripts/deploy-bridge.sh. */
+  bridgePhone: "/govagent/bridge-phone",
 } as const;
 
 export function requireEnv(name: EnvName, env: Record<string, string | undefined> = process.env): string {

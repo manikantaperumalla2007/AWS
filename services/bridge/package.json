@@ -14,6 +14,7 @@
     "@govagent/shared": "*",
     "@whiskeysockets/baileys": "6.7.24",
     "pino": "10.4.0",
-    "qrcode-terminal": "0.12.0"
+    "qrcode-terminal": "0.12.0",
+    "ulid": "3.0.2"
   }
 }

@@ -14,3 +14,7 @@ coverage/
 
 # Local CLI session state (scripts/chat.ts)
 .govagent-session.json
+!.env.local.example
+
+# Bridge build output (scripts/deploy-bridge.sh)
+services/bridge/dist/

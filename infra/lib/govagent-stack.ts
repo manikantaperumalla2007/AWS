@@ -195,7 +195,9 @@ export class GovAgentStack extends cdk.Stack {
       [ENV.GEMINI_API_KEY_PARAM]: SSM_PARAMS.geminiApiKey,
       NODE_OPTIONS: "--enable-source-maps",
     };
-    const processFn = this.nodeFunction("process", commonEnv);
+    // The engine catches its own errors and replies with the error template; an async retry
+    // after a half-finished run could plan twice or forward a reply to Instinct twice.
+    const processFn = this.nodeFunction("process", commonEnv, { retryAttempts: 0 });
     const inboundFn = this.nodeFunction("inbound", commonEnv);
     // A failed sweep is redone by the next run a minute later; async retries would only overlap it.
     const sweeperFn = this.nodeFunction("sweeper", commonEnv, { retryAttempts: 0 });
@@ -219,7 +221,7 @@ export class GovAgentStack extends cdk.Stack {
     }
     sites.grantReadData(processFn);
     sites.grantReadWriteData(inboundFn); // IMPROVISED notes are appended to the site
-    sites.grantReadWriteData(sweeperFn);
+    sites.grantReadData(sweeperFn);
 
     for (const table of [users, conversations, messages]) table.grantReadWriteData(apiFn);
     for (const table of [jobs, jobEvents]) table.grantReadData(apiFn);
@@ -359,7 +361,13 @@ export class GovAgentStack extends cdk.Stack {
     allow(["sqs:SendMessage", "sqs:GetQueueAttributes"], [inbound.queueArn]);
     allow(["s3:PutObject"], [bucket.arnForObjects("jobs/*")]);
     allow(["s3:GetObject"], [bucket.arnForObjects("bridge/*")]);
-    allow(["ssm:GetParameter"], [this.formatArn({ service: "ssm", resource: "parameter", resourceName: "govagent/*" })]);
+    // Only the two plain parameters the bridge reads; never the SecureStrings under /govagent/.
+    allow(
+      ["ssm:GetParameter"],
+      [SSM_PARAMS.instinctJid, SSM_PARAMS.bridgePhone].map((name) =>
+        this.formatArn({ service: "ssm", resource: "parameter", resourceName: name.replace(/^\//, "") }),
+      ),
+    );
 
     const userData = ec2.UserData.forLinux();
     userData.addCommands(...BRIDGE_USER_DATA);

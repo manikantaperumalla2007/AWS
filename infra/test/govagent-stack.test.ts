@@ -297,6 +297,12 @@ describe("GovAgentStack (cdk.json defaults)", () => {
       Targets: [Match.objectLike({ Arn: { "Fn::GetAtt": [sweeper, "Arn"] } })],
     });
     t.hasResourceProperties("AWS::Lambda::EventInvokeConfig", { FunctionName: { Ref: sweeper }, MaximumRetryAttempts: 0 });
+    // process: a retried async run could plan twice or forward a reply to Instinct twice.
+    t.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+      FunctionName: { Ref: functionId(t, "govagent-process") },
+      MaximumRetryAttempts: 0,
+    });
+    t.resourceCountIs("AWS::Lambda::EventInvokeConfig", 2);
   });
 
   it("exposes exactly the seven Section 6 routes on the api Lambda, with CORS and stage throttling", () => {
@@ -383,7 +389,12 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     expect(actionsOn(s, "InboundQueue")).toEqual(new Set(["sqs:SendMessage", "sqs:GetQueueAttributes"]));
     expect(actionsOn(s, "/jobs/*")).toEqual(new Set(["s3:PutObject"]));
     expect(actionsOn(s, "/bridge/*")).toEqual(new Set(["s3:GetObject"]));
-    expect(actionsOn(s, ":ssm:ap-south-1:123456789012:parameter/govagent/*")).toEqual(new Set(["ssm:GetParameter"]));
+    // Exactly the two plain parameters the bridge reads; never the /govagent/* SecureStrings.
+    expect(actionsOn(s, ":ssm:ap-south-1:123456789012:parameter/govagent/instinct-jid")).toEqual(new Set(["ssm:GetParameter"]));
+    expect(actionsOn(s, ":ssm:ap-south-1:123456789012:parameter/govagent/bridge-phone")).toEqual(new Set(["ssm:GetParameter"]));
+    expect(actionsOn(s, ":ssm:ap-south-1:123456789012:parameter/govagent/*").size).toBe(0);
+    expect(actionsOn(s, "api-key").size).toBe(0);
+    expect(actionsOn(s, "gemini-api-key").size).toBe(0);
     expect(allActions(s).size).toBe(8); // nothing beyond the grants above
   });
 
@@ -439,7 +450,7 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     expect(allActions(s)).not.toContain("lambda:InvokeFunction");
   });
 
-  it("lets inbound consume the inbound queue and write sites; sweeper writes sites but not the inbound queue", () => {
+  it("lets inbound consume the inbound queue and write sites; sweeper only reads sites and has no inbound queue", () => {
     const inbound = statements(t, functionRoleId(t, "govagent-inbound"));
     for (const action of ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]) {
       expect(actionsOn(inbound, "InboundQueue")).toContain(action);
@@ -449,7 +460,8 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     expect(allActions(inbound)).toContain("bedrock:InvokeModel");
 
     const sweeper = statements(t, functionRoleId(t, "govagent-sweeper"));
-    expect(actionsOn(sweeper, "SitesTable")).toContain("dynamodb:UpdateItem");
+    expect(actionsOn(sweeper, "SitesTable")).toContain("dynamodb:GetItem");
+    expect(actionsOn(sweeper, "SitesTable")).not.toContain("dynamodb:UpdateItem");
     expect(actionsOn(sweeper, "JobsTable")).toContain("dynamodb:UpdateItem");
     expect(actionsOn(sweeper, "OutboundQueue")).toContain("sqs:SendMessage");
     expect(actionsOn(sweeper, "InboundQueue").size).toBe(0);

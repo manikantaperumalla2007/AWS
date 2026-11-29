@@ -11,9 +11,19 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "test": "npm run test --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && vitest run scripts/test",
+    "test:scripts": "vitest run scripts/test",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
-    "llm:smoke": "tsx scripts/llm-smoke.ts"
+    "synth": "npm run synth -w infra",
+    "deploy": "npm run deploy -w infra",
+    "llm:smoke": "tsx scripts/llm-smoke.ts",
+    "create-api-key": "tsx scripts/create-api-key.ts",
+    "seed-sites": "tsx scripts/seed-sites.ts",
+    "chat": "tsx scripts/chat.ts",
+    "watch-job": "tsx scripts/watch-job.ts",
+    "fake-instinct": "tsx scripts/fake-instinct.ts",
+    "deploy-bridge": "bash scripts/deploy-bridge.sh",
+    "bridge-logs": "bash scripts/bridge-logs.sh"
   },
   "devDependencies": {
     "@aws-sdk/client-cloudformation": "3.1169.0",
@@ -26,6 +36,7 @@
     "@types/node": "24.19.2",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
+    "ulid": "3.0.2",
     "vite": "8.3.8",
     "vitest": "5.1.0"
   }
