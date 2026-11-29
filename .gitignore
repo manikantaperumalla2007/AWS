@@ -1,0 +1,13 @@
+# Secrets and local config (PRD Section 7)
+.env
+.env.*
+!.env.example
+auth_info/
+baileys_auth*/
+
+# Build output and dependencies
+node_modules/
+dist/
+cdk.out/
+*.tsbuildinfo
+coverage/
