@@ -269,8 +269,9 @@ describe("GovAgentStack (cdk.json defaults)", () => {
         SCREENSHOT_BUCKET: { Ref: logicalId(t, "AWS::S3::Bucket", "BucketName", "govagent-screenshots-123456789012-ap-south-1") },
         API_KEY_PARAM: "/govagent/api-key",
         ROUTER_PROVIDER: "gemini",
-        ROUTER_MODEL_ID: "gemini-3.8-flash",
-        ROUTER_THINKING_LEVEL: "LOW",
+        ROUTER_MODEL_ID: "gemini-3.5-flash-lite",
+        ROUTER_THINKING_LEVEL: "MINIMAL",
+        ROUTER_FALLBACK_MODEL_ID: "gemini-3.1-flash-lite",
         GEMINI_API_KEY_PARAM: "/govagent/gemini-api-key",
         NODE_OPTIONS: "--enable-source-maps",
       });
@@ -338,8 +339,8 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     const params = resources(t, "AWS::SSM::Parameter").map(([, p]) => props(p));
     expect(params.map((p) => [p["Name"], p["Type"], p["Value"]]).sort()).toEqual(
       [
-        ["/govagent/instinct-jid", "String", "not-set"],
-        ["/govagent/router-model-id", "String", "gemini-3.8-flash"],
+        ["/govagent/instinct-jid", "String", "16506401551@s.whatsapp.net"],
+        ["/govagent/router-model-id", "String", "gemini-3.5-flash-lite"],
         ["/govagent/router-provider", "String", "gemini"],
       ].sort(),
     );
@@ -512,9 +513,10 @@ describe("configFromContext", () => {
     expect(CDK_JSON.app).toBe("npx tsx bin/app.ts");
     expect(config({})).toEqual({
       routerProvider: "gemini",
-      routerModelId: "gemini-3.8-flash",
-      routerThinkingLevel: "LOW",
-      instinctJid: "not-set",
+      routerModelId: "gemini-3.5-flash-lite",
+      routerThinkingLevel: "MINIMAL",
+      routerFallbackModelId: "gemini-3.1-flash-lite",
+      instinctJid: "16506401551@s.whatsapp.net",
       createBridge: true,
       bridgeInstanceType: "t3.small",
     });

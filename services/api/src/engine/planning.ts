@@ -6,6 +6,7 @@ import {
   PlanningOutputSchema,
   buildPlanningInput,
   callJson,
+  detectLanguage,
   newJobId,
   redactIds,
   renderExtraTemplate,
@@ -13,6 +14,7 @@ import {
   type ChatLine,
   type ConversationRecord,
   type JobRecord,
+  type Language,
   type PlanningOutput,
   type UserRecord,
 } from "@govagent/shared";
@@ -29,6 +31,12 @@ const EARLIER_MESSAGES = 5;
 /** Jobs (newest first) whose logs are read for OTP/captcha/consent prompts and replies. */
 const MAX_JOBS_CHECKED = 3;
 const JOB_ID_TRIES = 5;
+/** Recent user lines used to detect the reply language. */
+const LANGUAGE_LINES = 3;
+
+function userLanguage(chat: ChatLine[]): Language {
+  return detectLanguage(chat.filter((l) => l.role === "user").slice(-LANGUAGE_LINES).map((l) => l.text));
+}
 
 export async function planAndStart(deps: EngineDeps, conversation: ConversationRecord, user: UserRecord): Promise<void> {
   const { store } = deps;
@@ -38,9 +46,15 @@ export async function planAndStart(deps: EngineDeps, conversation: ConversationR
   let plan: PlanningOutput;
   let attempts: number;
   try {
-    const input = buildPlanningInput({ conversation: chat.planner, sites: await store.listSites(), profile: user.profile });
+    const input = buildPlanningInput({
+      conversation: chat.planner,
+      sites: await store.listSites(),
+      profile: user.profile,
+      languageHint: userLanguage(chat.planner),
+    });
     const res = await callJson(await deps.llm(), { system: PLANNING_SYSTEM_PROMPT, input, schema: PlanningOutputSchema });
-    plan = res.data;
+    // Light models label plain English as Hinglish: the user's own words decide the template language.
+    plan = { ...res.data, language: userLanguage(chat.planner) };
     attempts = res.attempts;
   } catch (err) {
     deps.log.error("planning failed", { conversationId, message: errorMessage(err) });

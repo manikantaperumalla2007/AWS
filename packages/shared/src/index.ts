@@ -2,6 +2,7 @@ export * from "./constants.js";
 export * from "./extra-templates.js";
 export * from "./extract.js";
 export * from "./ids.js";
+export * from "./language.js";
 export * from "./instinct-message.js";
 export * from "./leak-check.js";
 export * from "./llm/index.js";

@@ -12,6 +12,7 @@ import {
   PLANNING_SYSTEM_PROMPT,
   PlanningOutputSchema,
   buildPlanningInput,
+  detectLanguage,
   callJson,
   createLlmClient,
   routerLlmConfigFromEnv,
@@ -22,8 +23,9 @@ const GEMINI_KEY_PARAM = "/govagent/gemini-api-key";
 
 const env = {
   ROUTER_PROVIDER: "gemini",
-  ROUTER_MODEL_ID: "gemini-3.8-flash",
-  ROUTER_THINKING_LEVEL: "LOW",
+  ROUTER_MODEL_ID: "gemini-3.5-flash-lite",
+  ROUTER_THINKING_LEVEL: "MINIMAL",
+  ROUTER_FALLBACK_MODEL_ID: "gemini-3.1-flash-lite",
   AWS_REGION: process.env["AWS_DEFAULT_REGION"] ?? "ap-south-1",
   ...process.env,
 };
@@ -101,6 +103,7 @@ async function main() {
     conversation: [{ role: "user", text: userText }],
     sites: [SAMPLE_SITE],
     profile: DUMMY_PROFILE,
+    languageHint: detectLanguage([userText]),
   });
 
   const started = Date.now();

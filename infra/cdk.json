@@ -2,10 +2,11 @@
   "app": "npx tsx bin/app.ts",
   "context": {
     "routerProvider": "gemini",
-    "routerModelId": "gemini-3.8-flash",
-    "routerThinkingLevel": "LOW",
+    "routerModelId": "gemini-3.5-flash-lite",
+    "routerThinkingLevel": "MINIMAL",
     "instinctJid": "16506401551@s.whatsapp.net",
     "createBridge": true,
-    "bridgeInstanceType": "t3.small"
+    "bridgeInstanceType": "t3.small",
+    "routerFallbackModelId": "gemini-3.1-flash-lite"
   }
 }

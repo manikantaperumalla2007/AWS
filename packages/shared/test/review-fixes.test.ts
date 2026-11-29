@@ -124,3 +124,67 @@ describe("final fallback templates (spec-2)", () => {
     expect(renderExtraTemplate("final_failed", "hi")).toMatch(/dobara/);
   });
 });
+
+describe("model fallback (Gemini 503 high demand)", () => {
+  it("uses the fallback model only for overload/unreachable errors", async () => {
+    const { FallbackLlmClient, LlmError } = await import("../src/llm/index.js");
+    const ok = { provider: "gemini" as const, modelId: "b", complete: async () => ({ text: "from-b" }) };
+    const overloaded = {
+      provider: "gemini" as const,
+      modelId: "a",
+      complete: async () => {
+        throw new LlmError("Gemini HTTP 503 UNAVAILABLE", { provider: "gemini", status: 503, retryable: true });
+      },
+    };
+    const badRequest = {
+      provider: "gemini" as const,
+      modelId: "a",
+      complete: async () => {
+        throw new LlmError("Gemini HTTP 400", { provider: "gemini", status: 400, retryable: false });
+      },
+    };
+    const req = { system: "s", messages: [{ role: "user" as const, text: "x" }], temperature: 0.2, maxTokens: 10 };
+    let fellBack = 0;
+    expect((await new FallbackLlmClient(overloaded, ok, () => fellBack++).complete(req)).text).toBe("from-b");
+    expect(fellBack).toBe(1);
+    await expect(new FallbackLlmClient(badRequest, ok).complete(req)).rejects.toThrow(/400/);
+  });
+
+  it("reads ROUTER_FALLBACK_MODEL_ID and builds a fallback client", async () => {
+    const { routerLlmConfigFromEnv, createLlmClient } = await import("../src/llm/index.js");
+    const cfg = routerLlmConfigFromEnv({
+      ROUTER_PROVIDER: "gemini",
+      ROUTER_MODEL_ID: "gemini-3.5-flash-lite",
+      ROUTER_THINKING_LEVEL: "MINIMAL",
+      ROUTER_FALLBACK_MODEL_ID: "gemini-3.8-flash",
+    });
+    expect(cfg.fallbackModelId).toBe("gemini-3.8-flash");
+    expect(createLlmClient({ ...cfg, apiKey: "k" }).modelId).toBe("gemini-3.5-flash-lite|gemini-3.8-flash");
+    expect(routerLlmConfigFromEnv({ ROUTER_MODEL_ID: "m", ROUTER_FALLBACK_MODEL_ID: "m" }).fallbackModelId).toBeUndefined();
+  });
+});
+
+describe("detectLanguage (light model labels English as Hinglish)", () => {
+  it.each([
+    [["my electricity bill is wrong"], "en"],
+    [["My electricity bill this month is much higher than usual, please help me file a complaint"], "en"],
+    [["the bill is wrong", "the meter is fine"], "en"],
+    [["mera bijli ka bill galat aaya hai"], "hinglish"],
+    [["bill galat hai"], "hinglish"],
+    [["haan"], "hinglish"],
+    [["ek pizza order kar do"], "hinglish"],
+    [["please send me the form", "ok"], "en"],
+    [["मेरा बिजली का बिल गलत है"], "hi"],
+    [[""], "en"],
+  ] as const)("%j -> %s", async (texts, lang) => {
+    const { detectLanguage } = await import("../src/language.js");
+    expect(detectLanguage([...texts])).toBe(lang);
+  });
+
+  it("adds user_language to the planning input when given", async () => {
+    const { buildPlanningInput } = await import("../src/router-input.js");
+    const input = JSON.parse(buildPlanningInput({ conversation: [], sites: [], profile: {}, languageHint: "en" }));
+    expect(input.user_language).toBe("en");
+    expect(JSON.parse(buildPlanningInput({ conversation: [], sites: [], profile: {} }))).not.toHaveProperty("user_language");
+  });
+});

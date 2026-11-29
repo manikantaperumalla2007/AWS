@@ -45,6 +45,8 @@ export function buildPlanningInput(args: {
   conversation: ChatLine[];
   sites: SiteEntry[];
   profile: Record<string, string | undefined>;
+  /** Code-detected language of the user's messages (detectLanguage); the planner should reply in it. */
+  languageHint?: Language;
 }): string {
   return JSON.stringify(
     {
@@ -52,6 +54,7 @@ export function buildPlanningInput(args: {
       registry: registryForRouter(args.sites),
       profile_fields: profileFieldNames(args.profile),
       vault_only_fields: [...VAULT_ONLY_FIELDS],
+      ...(args.languageHint ? { user_language: args.languageHint } : {}),
     },
     null,
     2,

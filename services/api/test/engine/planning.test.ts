@@ -153,7 +153,8 @@ describe("planning (process Lambda, no active job)", () => {
     expect((await w.job(second)).status).toBe("QUEUED");
     expect(await w.kinds(second)).toEqual(["PLAN", "QUEUED"]);
     expect(await w.assistantTexts(otherConv)).toEqual([
-      "Got it. I'm finishing another request first, then I'll start on yours.",
+      // The user wrote Hinglish ("Mera bill galat hai"), so the fixed reply is in Hinglish too.
+      "Samajh gaya. Pehle ek aur kaam khatam kar raha hoon, phir aapka shuru karunga.",
     ]);
     expect(w.outbound.sent.map((m) => m.jobId)).toEqual([first]);
 
@@ -164,7 +165,7 @@ describe("planning (process Lambda, no active job)", () => {
     expect((await w.job(second)).status).toBe("SENT");
     expect(w.outbound.last()).toMatchObject({ jobId: second, kind: "TASK" });
     expect(w.outbound.last().text).toContain("full_name: Ravi Kumar");
-    expect((await w.assistantTexts(otherConv)).at(-1)).toBe("On it, opening the website now.");
+    expect((await w.assistantTexts(otherConv)).at(-1)).toBe("Kaam shuru, website khol rahe hain.");
   });
 
   it("a user message while the job is RUNNING gets the holding reply", async () => {

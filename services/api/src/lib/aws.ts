@@ -9,6 +9,7 @@ import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   createLlmClient,
+  LlmError,
   OutboundMessageSchema,
   QUEUE_GROUP_ID,
   routerLlmConfigFromEnv,
@@ -121,9 +122,16 @@ export function createRouterLlmFactory(env: Env = process.env): () => Promise<Ll
 
   const build = async (): Promise<LlmClient> => {
     const config = routerLlmConfigFromEnv(env);
-    if (config.provider !== "gemini") return createLlmClient(config);
+    // Logged (without details that could hold data) so a model switch shows in CloudWatch.
+    const onFallback = (err: unknown): void =>
+      jsonLogger.warn("router model unavailable, using fallback", {
+        primary: config.modelId,
+        fallback: config.fallbackModelId,
+        status: err instanceof LlmError ? err.details.status : undefined,
+      });
+    if (config.provider !== "gemini") return createLlmClient(config, onFallback);
     const keyParam = optionalEnv(ENV.GEMINI_API_KEY_PARAM, env) ?? SSM_PARAMS.geminiApiKey;
-    return createLlmClient({ ...config, apiKey: await getSecureParameter(keyParam) });
+    return createLlmClient({ ...config, apiKey: await getSecureParameter(keyParam) }, onFallback);
   };
 
   return () => {

@@ -1,9 +1,11 @@
 import { BedrockLlmClient } from "./bedrock.js";
 import type { LlmClient, LlmProvider } from "./client.js";
+import { FallbackLlmClient } from "./fallback.js";
 import { GeminiLlmClient } from "./gemini.js";
 
 export * from "./bedrock.js";
 export * from "./client.js";
+export * from "./fallback.js";
 export * from "./gemini.js";
 export * from "./json.js";
 
@@ -14,13 +16,16 @@ export interface RouterLlmConfig {
   region?: string;
   /** Gemini only. Load it from SSM SecureString /govagent/gemini-api-key; never from code. */
   apiKey?: string;
-  /** Gemini only, e.g. "LOW". */
+  /** Gemini only, applies to modelId only (levels differ per model), e.g. "MINIMAL". */
   thinkingLevel?: string;
+  /** Same provider, tried when the primary model is overloaded or unreachable. Uses the model's default thinking. */
+  fallbackModelId?: string;
 }
 
 /**
  * Reads ROUTER_PROVIDER (bedrock | gemini, default bedrock), ROUTER_MODEL_ID
- * (required) and ROUTER_THINKING_LEVEL (optional, Gemini) from env.
+ * (required), ROUTER_THINKING_LEVEL (optional, Gemini) and
+ * ROUTER_FALLBACK_MODEL_ID (optional) from env.
  * The Gemini API key is not read from env here; pass it in.
  */
 export function routerLlmConfigFromEnv(env: Record<string, string | undefined> = process.env): RouterLlmConfig {
@@ -32,21 +37,32 @@ export function routerLlmConfigFromEnv(env: Record<string, string | undefined> =
   if (!modelId) throw new Error("ROUTER_MODEL_ID is not set");
   const region = env["AWS_REGION"] ?? env["AWS_DEFAULT_REGION"];
   const thinkingLevel = env["ROUTER_THINKING_LEVEL"]?.trim();
+  const fallbackModelId = env["ROUTER_FALLBACK_MODEL_ID"]?.trim();
   return {
     provider,
     modelId,
     ...(region ? { region } : {}),
     ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(fallbackModelId && fallbackModelId !== modelId ? { fallbackModelId } : {}),
   };
 }
 
-export function createLlmClient(config: RouterLlmConfig): LlmClient {
+function singleClient(config: RouterLlmConfig, modelId: string, primary: boolean): LlmClient {
   if (config.provider === "bedrock") {
-    return new BedrockLlmClient(config.modelId, config.region ? { region: config.region } : {});
+    return new BedrockLlmClient(modelId, config.region ? { region: config.region } : {});
   }
   if (!config.apiKey) throw new Error("Gemini provider needs an API key");
-  return new GeminiLlmClient(config.modelId, {
+  return new GeminiLlmClient(modelId, {
     apiKey: config.apiKey,
-    ...(config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
+    // The thinking level is set for the primary model only: levels differ per model.
+    ...(primary && config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : {}),
+    // A fallback model with default thinking can take longer than the fast primary.
+    ...(primary ? {} : { timeoutMs: 45_000 }),
   });
+}
+
+export function createLlmClient(config: RouterLlmConfig, onFallback?: (err: unknown) => void): LlmClient {
+  const primary = singleClient(config, config.modelId, true);
+  if (!config.fallbackModelId) return primary;
+  return new FallbackLlmClient(primary, singleClient(config, config.fallbackModelId, false), onFallback);
 }

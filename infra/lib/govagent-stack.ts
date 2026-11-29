@@ -37,8 +37,10 @@ export type RouterProvider = (typeof ROUTER_PROVIDERS)[number];
 export interface GovAgentConfig {
   routerProvider: RouterProvider;
   routerModelId: string;
-  /** Gemini thinking level, e.g. "LOW"; empty = not set. */
+  /** Gemini thinking level for routerModelId, e.g. "MINIMAL"; empty = not set. */
   routerThinkingLevel: string;
+  /** Same-provider model tried when routerModelId is overloaded; empty = none. */
+  routerFallbackModelId: string;
   /** WhatsApp JID of Instinct, read by the bridge from SSM. */
   instinctJid: string;
   createBridge: boolean;
@@ -66,6 +68,7 @@ export function configFromContext(scope: Construct): GovAgentConfig {
     routerProvider: routerProvider as RouterProvider,
     routerModelId: read("routerModelId", true),
     routerThinkingLevel: read("routerThinkingLevel", false),
+    routerFallbackModelId: read("routerFallbackModelId", false),
     instinctJid: read("instinctJid", true),
     createBridge: createBridge === "true",
     bridgeInstanceType: read("bridgeInstanceType", true),
@@ -242,6 +245,7 @@ export class GovAgentStack extends cdk.Stack {
       [ENV.ROUTER_PROVIDER]: config.routerProvider,
       [ENV.ROUTER_MODEL_ID]: config.routerModelId,
       ...(config.routerThinkingLevel ? { [ENV.ROUTER_THINKING_LEVEL]: config.routerThinkingLevel } : {}),
+      ...(config.routerFallbackModelId ? { [ENV.ROUTER_FALLBACK_MODEL_ID]: config.routerFallbackModelId } : {}),
       [ENV.GEMINI_API_KEY_PARAM]: SSM_PARAMS.geminiApiKey,
       NODE_OPTIONS: "--enable-source-maps",
     };
