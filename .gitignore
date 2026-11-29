@@ -11,3 +11,6 @@ dist/
 cdk.out/
 *.tsbuildinfo
 coverage/
+
+# Local CLI session state (scripts/chat.ts)
+.govagent-session.json
