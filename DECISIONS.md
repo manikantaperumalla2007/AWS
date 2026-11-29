@@ -37,8 +37,18 @@ Relevant quota codes (Service Quotas, service `bedrock`, region `ap-south-1`):
 - 2026-11-29: AWS customer verification email received ("verification complete"). Bedrock still blocked afterwards: quotas still 0, still "Operation not allowed".
 - 2026-11-29: The account has Basic support, so the Support API can't be used (`SubscriptionRequiredException`). The user opened an **Account and billing support case** in the console asking AWS to allow the Anthropic form and raise `L-D4FBCF4E` and `L-C0326783` to 200,000 tokens/min.
 - 2026-11-29: Hackathon organisers gave no AWS account or credits ("use free resources").
-- Proposed, pending the user's OK: a temporary stand-in LLM (Google Gemini free tier, key in SSM SecureString `/govagent/gemini-api-key`) behind a provider switch, so the agent works before Bedrock is unlocked. Everything else stays on AWS. Switch back to Bedrock by config only.
+- 2026-11-29: **User approved Gemini as the temporary router model** ("use gemini model for router thingy as it is hindering our process"). See "Router LLM: Gemini stand-in" below.
 - Credit activities: the account can earn another 100 USD (six console tutorials, 20 USD each, offer expires 2027-05-29). Do them through the console links; delete what each tutorial creates. The Bedrock playground one needs Bedrock unlocked first.
+
+## Router LLM: Gemini stand-in (decided 2026-11-29)
+
+- Provider is config only: `ROUTER_PROVIDER=gemini|bedrock`, `ROUTER_MODEL_ID`, optional `ROUTER_THINKING_LEVEL`. Code: `packages/shared/src/llm/`. Everything else stays on AWS.
+- Model: `gemini-3.8-flash` (Google's current stable free-tier Flash), thinking level `LOW`. Fallback: `gemini-3.5-flash-lite` (free, faster, weaker planning). Avoid `gemini-2.5-flash` / `gemini-2.5-pro`: they shut down 1 December 2026.
+- Free-tier terms: Google may use prompts to improve its products. Acceptable here: dummy data only, and the model only ever sees profile field names, never values.
+- Free-tier rate limits for text models aren't published in the docs; the real per-project limits are on the AI Studio rate-limit page. The client retries a 429 only if Google asks for a wait of 10 s or less.
+- API key: SSM SecureString `/govagent/gemini-api-key` (the user creates it in the console; never in chat or the repo). Not created yet as of Phase 1.
+- Switch back to Bedrock when unlocked: `ROUTER_PROVIDER=bedrock`, `ROUTER_MODEL_ID=in.anthropic.claude-sonnet-5`.
+- Check either provider with `npm run llm:smoke` (one real planning call on a dummy profile).
 
 ## Changes to PRD defaults (from Phase 0)
 
@@ -50,11 +60,11 @@ Relevant quota codes (Service Quotas, service `bedrock`, region `ap-south-1`):
 1. Deadline: PRD says Round 1 is due 30 November (tomorrow). Confirm the date, what the submission needs (working demo, video, slides?), and whether the hackathon requires Bedrock specifically.
 2. Instinct: WhatsApp number; is the Instinct-registered WhatsApp account safe to link with Baileys (ban risk, so a secondary number is better); is `instinct-context.md` available or should it be written?
 3. Saving details given in chat to the profile. Proposed (a): the planner returns extracted field values and code saves them. Alternative (b): only via `PUT /profile` or a CLI `/set` command.
-4. Leak check: match prefixes and codes as uppercase whole words, and `Instinct`/`router`/`JSON` as whole words, to avoid blocking normal text. Pending approval.
+4. Leak check: match prefixes and codes as uppercase whole words, and `Instinct`/`router`/`JSON` as whole words, to avoid blocking normal text. **Implemented this way in Phase 1** (`packages/shared/src/leak-check.ts`) since it's the stated default; easy to tighten if the user objects. Also blocks `IMPROVISED:` and `PAYMENT_READY`, which the PRD list leaves out.
 5. Queues: make inbound FIFO too (stops two Instinct messages updating one job at the same time); use a unique dedup ID per outbound message instead of content-based dedup. Pending approval.
 6. $25/month budget alert: user skipped it for now. Revisit before Phase 2 deploys anything that runs all the time (EC2).
 7. Demo portal details (needed by Phase 6; earlier is better).
-8. Bedrock: support case opened (see the Bedrock unblock log); waiting on AWS. Re-check with `scripts/preflight.sh`. Do the Anthropic use-case form again once AWS replies. 
+8. Bedrock: support case opened (see the Bedrock unblock log); waiting on AWS. Re-check with `scripts/preflight.sh`. Do the Anthropic use-case form again once AWS replies.
 
 ## Default assumptions (apply unless the user objects)
 
@@ -63,3 +73,21 @@ Relevant quota codes (Service Quotas, service `bedrock`, region `ap-south-1`):
 - `/govagent/api-key` SecureString is created by a script after deploy (CloudFormation can't create SecureString).
 - WhatsApp linking via Baileys pairing code (shown in chat) instead of a terminal QR, so the user needs no terminal.
 - Commit and push to `claude/laughing-thompson-wmoibh` (this session's branch) at the end of each phase.
+
+## Phase 1 (shared package), 2026-11-29
+
+Done: `npm test` passes (228 tests). Typecheck clean.
+
+- `packages/shared`: constants, zod schemas (planning, supervisor, DONE payload, API bodies, site registry), prompts A-D copied verbatim (a test compares them to PRD.md), Appendix E templates (also compared to PRD.md), parser (5.1), leak check (5.6), placeholder filler and vault-only guard (Section 7), Instinct message builder (Appendix B), router input builders, LLM wrapper (Bedrock + Gemini, code-fence strip, zod validation, one retry, temperature 0.2).
+- Tests were checked by breaking the code on purpose (8 deliberate bugs, all caught).
+- Tooling: TypeScript 7.0.2, vitest 5.1.0, zod 4.6.7. `.npmrc` sets `legacy-peer-deps=true` to work around an npm 10 crash on vitest's optional peers; `vite` is listed explicitly instead.
+
+Choices made in Phase 1 (PRD left them open):
+
+- Parser: also ignores `~` and backticks (WhatsApp strike/mono) around prefixes, and formatting between a prefix and its colon (`*STATUS*:`). Text before the first prefix becomes its own UNTAGGED event. `FAILED:` with no code becomes `UNKNOWN`, the whole text is the reason; an unknown code-looking token is kept and flagged `knownCode: false`. DONE JSON typed with curly quotes is accepted.
+- Vault-only guard also catches common variants (`aadhar_number`, `PAN Card`, `DL`, `EPIC number`, ...), in API input and in placeholders.
+- Text from the LLM or the user has `{{`/`}}` removed before it goes into a task message, so it can't smuggle in a placeholder that code would then fill with a saved value.
+- The supervisor input builder refuses an OTP/CAPTCHA/CONSENT/PAYMENT event as the latest event, and blanks those events (and anything marked `sensitive`, e.g. the user's OTP reply) in the job history it shows the LLM.
+- Progress stages never go backwards (no "Logging in..." after "Filling in your details..."); "logging in"/"signing in" also count, not only "log in".
+- `{last4}`: taken from masked numbers like `XXXXXX4821` or "ending 4821"; dropped from the OTP message when not found.
+

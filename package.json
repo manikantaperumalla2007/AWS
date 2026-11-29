@@ -1,0 +1,25 @@
+{
+  "name": "govagent",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
+    "llm:smoke": "tsx scripts/llm-smoke.ts"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-ssm": "3.1169.0",
+    "@govagent/shared": "*",
+    "@types/node": "24.19.2",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
+  }
+}
