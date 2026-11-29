@@ -111,3 +111,18 @@ The user asked to keep building ("build on whatever done; if AWS is stopping, bu
 - `/govagent/api-key` created with `npm run create-api-key` (SecureString, never printed). Sites seeded from `data/sites.json` (placeholder entry).
 - Real-AWS check: API without a key returns 401; `npm run chat -- --say ...` went CLI -> API -> api Lambda -> process Lambda -> reply in the messages table -> CLI. Planning failed only because `/govagent/gemini-api-key` doesn't exist yet (`ParameterNotFound`), and the user got the `error` template, as designed.
 - Cost while running: EC2 about $22/month (stop it when not testing; stopped it costs about $2/month for the disk); everything else under $1/month at test volume. Teardown: `cd infra && npx cdk destroy`.
+
+## Adversarial review and fixes (2026-11-29)
+
+Five independent reviewers (privacy/security, concurrency, PRD compliance, real-AWS runtime, end-to-end journeys) reported 51 findings, many found by several reviewers independently and most reproduced with scratch tests. Full list: the session scratchpad (`review/ALL-FINDINGS.json`). The main ones:
+
+- Late Instinct messages (a reply to "stop", a late DONE or screenshot) were attributed to whichever job held the lock next, possibly another user's.
+- Profile masking matched only exact values ("+919876543210" slipped through); messages with no active job were logged unmasked; OTPs typed outside the OTP prompt reached the supervisor LLM; vault IDs typed in chat weren't filtered.
+- An answer given 10+ minutes after Instinct's question got the job killed as an Instinct timeout.
+- The bridge EC2 role could read every SecureString via AmazonSSMManagedInstanceCore.
+- A blocked final message ended the job with only "checking something"; the 8-exchange limit could loop forever; a failed supervisor call was never retried.
+- The real-AWS reviewer ran all 45 DynamoDB calls against DynamoDB Local and found them valid; IAM, user data, queues and bundles checked out.
+
+Fixes: part 1 (shared package and contract) committed; part 2 (engine, infra, scripts, HTTP) in progress, then retest and redeploy.
+
+Also drafted `docs/instinct-context.md`: the one-time message to send Instinct (reply protocol + 7 capability questions). Open question 2 is answered by it: the file didn't exist, so it was written.
