@@ -152,7 +152,8 @@ export function createInstinctJidWatcher(opts: {
       jid = null;
       opts.log.error(
         `INSTINCT JID ${parsed.reason === "not_set" ? "NOT SET" : "INVALID"}: put Instinct's WhatsApp number ` +
-          `(e.g. 919876543210@s.whatsapp.net) in SSM ${opts.paramName}. Nothing is sent or forwarded until then.`,
+          `(digits with country code, or <digits>@s.whatsapp.net) in SSM ${opts.paramName}. ` +
+          "Nothing is sent or forwarded until then.",
       );
       return;
     }
