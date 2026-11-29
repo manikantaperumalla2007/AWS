@@ -16,14 +16,14 @@ import makeWASocket, {
   type WAMessage,
   type WASocket,
 } from "@whiskeysockets/baileys";
-import pino from "pino";
 import qrcode from "qrcode-terminal";
+import { createBaileysLogger, type BaileysLogLevel } from "./baileys-log.js";
 import { parsePairPhone } from "./config.js";
 import { errInfo, mask, type Log } from "./log.js";
 import type { TextSender } from "./outbound.js";
 
 /** Pairing codes issued per run before giving up (each one pushes a notification to the phone). */
-export const MAX_PAIRING_CODES = 5;
+const MAX_PAIRING_CODES = 5;
 
 /** While pairing by code, each of WhatsApp's QR refs lives this long, so one code stays usable for several minutes. */
 const PAIRING_REF_MS = 60_000;
@@ -50,7 +50,7 @@ export function disconnectStatus(error: unknown): number | undefined {
   return typeof status === "number" ? status : undefined;
 }
 
-export type ReconnectDecision =
+type ReconnectDecision =
   | { action: "exit"; exitCode: number; message: string }
   | { action: "reconnect"; delayMs: number };
 
@@ -85,7 +85,7 @@ export function decideReconnect(status: number | undefined, attempt: number): Re
   }
 }
 
-export interface WhatsAppOptions {
+interface WhatsAppOptions {
   authDir: string;
   pairingCodeFile: string;
   pairPhoneParam: string;
@@ -98,7 +98,7 @@ export interface WhatsAppOptions {
   log: Log;
   /** Writes a raw line to stdout (pairing code, QR). */
   print: (text: string) => void;
-  baileysLogLevel: string;
+  baileysLogLevel: BaileysLogLevel;
 }
 
 export interface WhatsAppLink extends TextSender {
@@ -110,7 +110,7 @@ export interface WhatsAppLink extends TextSender {
 export async function startWhatsApp(opts: WhatsAppOptions): Promise<WhatsAppLink> {
   const { log } = opts;
   const { state, saveCreds } = await useMultiFileAuthState(opts.authDir);
-  const logger = pino({ level: opts.baileysLogLevel });
+  const logger = createBaileysLogger(log, opts.baileysLogLevel);
   let sock: WASocket | null = null;
   let connected = false;
   let stopping = false;
@@ -171,11 +171,12 @@ export async function startWhatsApp(opts: WhatsAppOptions): Promise<WhatsAppLink
   const connect = async () => {
     if (stopping) return;
     try {
-      // requestPairingCode() stores `me` before linking finishes; left behind by an
-      // unfinished attempt, it would make Baileys try to log in instead of pairing.
-      if (!isLinked(state.creds)) delete state.creds.me;
-      const phone = isLinked(state.creds) ? null : await pairPhone();
+      let phone: string | null = null;
       if (!isLinked(state.creds)) {
+        // requestPairingCode() stores `me` before linking finishes; left behind by an
+        // unfinished attempt, it would make Baileys try to log in instead of pairing.
+        delete state.creds.me;
+        phone = await pairPhone();
         log.warn(
           phone
             ? `NOT LINKED: requesting a pairing code for the phone ending ${mask(phone)}`

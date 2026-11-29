@@ -1,14 +1,15 @@
-// The jobId of the last task/reply sent to Instinct. The bridge cannot read
+// The jobId of the last message sent to Instinct. The bridge cannot read
 // DynamoDB, so screenshots are filed under this job (DECISIONS.md, Phases 2-5);
-// the inbound Lambda attaches them to whichever job holds the lock. Kept in a
-// small file so a restart in the middle of a job keeps the same folder.
+// the inbound Lambda uses the folder to tell which job an image belongs to
+// (docs/ENGINE.md, "Which job a message belongs to"). Kept in a small file so
+// a restart in the middle of a job keeps the same folder.
 
 import { readFile, writeFile } from "node:fs/promises";
 import { errInfo, type Log } from "./log.js";
 
 const JOB_ID = /^[A-Za-z0-9#_-]{1,64}$/;
 
-export interface LastJob {
+interface LastJob {
   get(): string | null;
   set(jobId: string): void;
 }

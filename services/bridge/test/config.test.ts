@@ -68,6 +68,18 @@ describe("loadConfig", () => {
     expect(junk.config.minSendGapMs).toBe(3000);
     expect(junk.warnings[0]).toMatch(/not a whole number/);
   });
+
+  it("accepts a known BAILEYS_LOG_LEVEL and falls back to warn, with a warning, on anything else", () => {
+    const debug = loadConfig({ ...REQUIRED, BAILEYS_LOG_LEVEL: "DEBUG" });
+    expect(debug.config.baileysLogLevel).toBe("debug");
+    expect(debug.warnings).toEqual([]);
+    expect(loadConfig({ ...REQUIRED, BAILEYS_LOG_LEVEL: "silent" }).config.baileysLogLevel).toBe("silent");
+    const junk = loadConfig({ ...REQUIRED, BAILEYS_LOG_LEVEL: "verbose" });
+    expect(junk.config.baileysLogLevel).toBe("warn");
+    expect(junk.warnings).toEqual([
+      'BAILEYS_LOG_LEVEL "verbose" is not one of trace, debug, info, warn, error, fatal, silent; using warn',
+    ]);
+  });
 });
 
 describe("parseInstinctJid", () => {
@@ -124,7 +136,6 @@ describe("createInstinctJidWatcher", () => {
       },
       paramName: "/govagent/instinct-jid",
       log: createLog((l) => lines.push(l)),
-      intervalMs: 60_000,
     });
     return { watcher, lines };
   };

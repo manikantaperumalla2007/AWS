@@ -78,7 +78,7 @@ async function forwardCodeReply(
   const meta = { pendingType: type, messageSk: message.sk, sensitive: true };
   if (type === "CONSENT") {
     const agreed = isConsentAgreement(text);
-    await logEvent(deps, jobId, "user", "USER_REPLY", ctx.mask(text), { ...meta, agreed });
+    await logEvent(deps, jobId, "user", "USER_REPLY", safeUserText(ctx, text, false), { ...meta, agreed });
     const reply = agreed ? CONSENT_YES : CONSENT_NO;
     await sendToInstinct(deps, jobId, "CONSENT", reply, {
       from: "system",
@@ -112,8 +112,9 @@ async function forwardCode(
 }
 
 /**
+ * The user's answer to a router question: logged and handed to the supervisor.
  * If the question asked for missing details (a reply_to_agent placeholder the
- * profile lacked), save what the user typed first, so the supervisor's next
+ * profile lacked), what the user typed is saved first, so the supervisor's next
  * {{field}} can be filled instead of asking again.
  */
 async function answerRouterQuestion(

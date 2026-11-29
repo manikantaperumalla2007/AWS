@@ -6,6 +6,7 @@
 import { dirname, join } from "node:path";
 import { LIMITS } from "@govagent/shared";
 import { jidNormalizedUser } from "@whiskeysockets/baileys";
+import { BAILEYS_LOG_LEVELS, type BaileysLogLevel } from "./baileys-log.js";
 import { errInfo, mask, type Log } from "./log.js";
 
 export const CONFIG_DEFAULTS = {
@@ -16,6 +17,8 @@ export const CONFIG_DEFAULTS = {
   minSendGapMs: LIMITS.minSecondsBetweenSends * 1000,
   baileysLogLevel: "warn",
 } as const;
+
+const INSTINCT_JID_REFRESH_MS = 60_000;
 
 export interface BridgeConfig {
   outboundQueueUrl: string;
@@ -30,11 +33,11 @@ export interface BridgeConfig {
   /** <AUTH_DIR>/../last-job-id: survives restarts so screenshots keep their job folder. */
   lastJobFile: string;
   minSendGapMs: number;
-  /** pino level for Baileys' own logs; "warn" keeps decrypted traffic out of the journal. */
-  baileysLogLevel: string;
+  /** How much of Baileys' own logging is shown; whatever the level, only its text is (baileys-log.ts). */
+  baileysLogLevel: BaileysLogLevel;
 }
 
-export interface ConfigResult {
+interface ConfigResult {
   config: BridgeConfig;
   /** Required variables that are unset; the bridge must not start without them. */
   missing: string[];
@@ -65,7 +68,7 @@ export function loadConfig(env: Record<string, string | undefined>): ConfigResul
       pairingCodeFile: join(stateDir, "pairing-code.txt"),
       lastJobFile: join(stateDir, "last-job-id"),
       minSendGapMs: parseSendGap(get("MIN_SEND_GAP_MS"), warnings),
-      baileysLogLevel: get("BAILEYS_LOG_LEVEL") ?? CONFIG_DEFAULTS.baileysLogLevel,
+      baileysLogLevel: parseBaileysLogLevel(get("BAILEYS_LOG_LEVEL"), warnings),
     },
     missing,
     warnings,
@@ -88,7 +91,15 @@ function parseSendGap(raw: string | undefined, warnings: string[]): number {
   return value;
 }
 
-export type ParsedJid = { ok: true; jid: string } | { ok: false; reason: "not_set" | "invalid" };
+function parseBaileysLogLevel(raw: string | undefined, warnings: string[]): BaileysLogLevel {
+  const fallback = CONFIG_DEFAULTS.baileysLogLevel;
+  if (raw === undefined) return fallback;
+  const level = BAILEYS_LOG_LEVELS.find((name) => name === raw.toLowerCase());
+  if (!level) warnings.push(`BAILEYS_LOG_LEVEL "${raw}" is not one of ${BAILEYS_LOG_LEVELS.join(", ")}; using ${fallback}`);
+  return level ?? fallback;
+}
+
+type ParsedJid = { ok: true; jid: string } | { ok: false; reason: "not_set" | "invalid" };
 
 /**
  * The SSM value may be a full JID or just the number with country code.
@@ -117,12 +128,12 @@ function digitsOnly(value: string): string | null {
   return /^\d{8,15}$/.test(cleaned) ? cleaned : null;
 }
 
-export interface InstinctJidWatcher {
+interface InstinctJidWatcher {
   /** The current Instinct JID, or null while it is not set (then nothing is sent or forwarded). */
   current(): string | null;
   /** Reads SSM once now. A failed read keeps the last known value. */
   refresh(): Promise<void>;
-  /** First read, then a re-read every intervalMs. */
+  /** First read, then a re-read every minute. */
   start(): Promise<void>;
   stop(): void;
 }
@@ -131,7 +142,6 @@ export function createInstinctJidWatcher(opts: {
   read: () => Promise<string | null>;
   paramName: string;
   log: Log;
-  intervalMs?: number;
 }): InstinctJidWatcher {
   let jid: string | null = null;
   let timer: NodeJS.Timeout | undefined;
@@ -166,7 +176,7 @@ export function createInstinctJidWatcher(opts: {
     refresh,
     async start() {
       await refresh();
-      timer = setInterval(() => void refresh(), opts.intervalMs ?? 60_000);
+      timer = setInterval(() => void refresh(), INSTINCT_JID_REFRESH_MS);
       timer.unref();
     },
     stop() {

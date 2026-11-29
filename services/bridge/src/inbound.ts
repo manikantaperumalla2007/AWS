@@ -8,7 +8,7 @@ import { jidNormalizedUser } from "@whiskeysockets/baileys";
 import { errInfo, mask, type Log } from "./log.js";
 
 /** The parts of a Baileys proto.IMessage the bridge reads (structural, so tests can use plain objects). */
-export interface MessageContent {
+interface MessageContent {
   conversation?: string | null;
   extendedTextMessage?: { text?: string | null } | null;
   imageMessage?: { caption?: string | null; mimetype?: string | null } | null;
@@ -52,7 +52,7 @@ export const MAX_MESSAGE_AGE_MS = 15 * 60_000;
 /** InboundMessageSchema's text limit. */
 const INBOUND_TEXT_MAX = 20_000;
 
-export type SkipReason =
+type SkipReason =
   | "from_me"
   | "group"
   | "status"
@@ -63,14 +63,13 @@ export type SkipReason =
   | "no_id"
   | "stale";
 
-export type Classified = { accept: true; waMessageId: string; from: string } | { accept: false; reason: SkipReason };
+type Classified = { accept: true; waMessageId: string; from: string } | { accept: false; reason: SkipReason };
 
 export interface ClassifyContext {
   instinctJid: string | null;
   /** LID -> phone JID pairs WhatsApp shared with us (chats.phoneNumberShare). */
   lidToPn: ReadonlyMap<string, string>;
   nowMs: number;
-  maxAgeMs: number;
 }
 
 /** Decides whether a WhatsApp message is one Instinct sent us that should be forwarded. */
@@ -87,7 +86,7 @@ export function classifyIncoming(msg: IncomingMessage, ctx: ClassifyContext): Cl
   if (!isFromInstinct(key, ctx.instinctJid, ctx.lidToPn)) return skip("other_chat");
   if (!key.id) return skip("no_id");
   const sentAt = timestampMs(msg.messageTimestamp);
-  if (sentAt !== null && ctx.nowMs - sentAt > ctx.maxAgeMs) return skip("stale");
+  if (sentAt !== null && ctx.nowMs - sentAt > MAX_MESSAGE_AGE_MS) return skip("stale");
   return { accept: true, waMessageId: key.id, from: jidNormalizedUser(remote) };
 }
 
@@ -114,7 +113,7 @@ export function timestampMs(ts: IncomingMessage["messageTimestamp"]): number | n
   return seconds && Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
 }
 
-export interface ExtractedContent {
+interface ExtractedContent {
   text: string;
   image: { mimeType: string } | null;
   /** Media type that is not forwarded (video, audio, sticker, non-image document). */
@@ -177,7 +176,7 @@ export function buildInboundMessage(input: {
   return InboundMessageSchema.parse({ v: 1, ...input, text: input.text.slice(0, INBOUND_TEXT_MAX) });
 }
 
-export interface InboundDeps<M extends IncomingMessage> {
+interface InboundDeps<M extends IncomingMessage> {
   instinctJid: () => string | null;
   download: (msg: M) => Promise<Buffer>;
   screenshots: ScreenshotStore;
@@ -189,10 +188,9 @@ export interface InboundDeps<M extends IncomingMessage> {
   log: Log;
   /** Backoff between retries of S3/SQS/download calls. */
   sleep: (ms: number) => Promise<void>;
-  maxAgeMs?: number;
 }
 
-export interface InboundHandler<M extends IncomingMessage> {
+interface InboundHandler<M extends IncomingMessage> {
   /** messages.upsert. Both "notify" (live) and "append" (delivered after the bridge was offline) are handled, in order. */
   onUpsert(upsert: { messages: M[] }): void;
   /** chats.phoneNumberShare: remembers Instinct's LID. */
@@ -244,12 +242,7 @@ export function createInboundHandler<M extends IncomingMessage>(deps: InboundDep
 
   const handle = async (msg: M) => {
     const now = deps.now();
-    const decision = classifyIncoming(msg, {
-      instinctJid: deps.instinctJid(),
-      lidToPn,
-      nowMs: now.getTime(),
-      maxAgeMs: deps.maxAgeMs ?? MAX_MESSAGE_AGE_MS,
-    });
+    const decision = classifyIncoming(msg, { instinctJid: deps.instinctJid(), lidToPn, nowMs: now.getTime() });
     if (!decision.accept) {
       count(decision.reason);
       return;

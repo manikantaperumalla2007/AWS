@@ -58,7 +58,7 @@ export const RETRY_INSTRUCTION = (error: string) =>
 
 export async function callJson<S extends z.ZodType>(
   client: LlmClient,
-  args: { system: string; input: string; schema: S; temperature?: number; maxTokens?: number },
+  args: { system: string; input: string; schema: S },
 ): Promise<JsonCallResult<z.output<S>>> {
   const messages: LlmMessage[] = [{ role: "user", text: args.input }];
   const raw: string[] = [];
@@ -69,8 +69,7 @@ export async function callJson<S extends z.ZodType>(
     const res = await client.complete({
       system: args.system,
       messages,
-      temperature: args.temperature ?? LLM_DEFAULTS.temperature,
-      maxTokens: args.maxTokens ?? LLM_DEFAULTS.maxTokens,
+      ...LLM_DEFAULTS,
       json: true,
     });
     raw.push(res.text);

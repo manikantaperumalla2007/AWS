@@ -1,6 +1,8 @@
+import { ConverseCommand, type BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
+  BedrockLlmClient,
   GeminiLlmClient,
   LlmError,
   LlmJsonError,
@@ -220,6 +222,96 @@ describe("GeminiLlmClient", () => {
   it("refuses a missing key or a model id that could change the URL", () => {
     expect(() => new GeminiLlmClient("gemini-3.8-flash", { apiKey: "" })).toThrow(/key/);
     expect(() => new GeminiLlmClient("../evil?x=1", { apiKey: "k" })).toThrow(/model id/);
+  });
+
+  const ask = { system: "s", messages: [{ role: "user" as const, text: "x" }], temperature: 0, maxTokens: 9 };
+
+  it("reports a 200 whose body can't be read as a failed request, so another model is tried", async () => {
+    const client = new GeminiLlmClient("m", {
+      apiKey: "k",
+      fetchImpl: async () => new Response('{"candidates":[{"content":{"parts":[{"te', { status: 200 }),
+    });
+    const err = await client.complete(ask).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LlmError);
+    expect((err as LlmError).message).toMatch(/could not be read/);
+    expect((err as LlmError).details).toEqual({ provider: "gemini", retryable: true });
+  });
+
+  it("keeps the HTTP status of an error page that is not JSON", async () => {
+    const client = new GeminiLlmClient("m", {
+      apiKey: "k",
+      maxRetries: 0,
+      fetchImpl: async () => new Response("<html>Bad Gateway</html>", { status: 502, statusText: "Bad Gateway" }),
+    });
+    const err = await client.complete(ask).catch((e: unknown) => e);
+    expect((err as LlmError).details).toEqual({ provider: "gemini", status: 502, retryable: true });
+    expect((err as LlmError).message).toContain("Bad Gateway");
+  });
+
+  it("reports a request that fails or times out as retryable, without retrying it", async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    });
+    const err = await new GeminiLlmClient("m", { apiKey: "k", fetchImpl }).complete(ask).catch((e: unknown) => e);
+    expect((err as LlmError).details).toEqual({ provider: "gemini", retryable: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("BedrockLlmClient", () => {
+  const sdk = (send: (command: ConverseCommand, options: { abortSignal: AbortSignal }) => Promise<unknown>) =>
+    ({ send }) as unknown as BedrockRuntimeClient;
+  const ask = { system: "sys", messages: [{ role: "user" as const, text: "a" }], temperature: 0.2, maxTokens: 100 };
+
+  it("sends a Converse request and joins the text blocks of the answer", async () => {
+    const send = vi.fn(async () => ({
+      output: { message: { role: "assistant", content: [{ text: '{"ok":' }, { text: "true}" }] } },
+      stopReason: "end_turn",
+      usage: { inputTokens: 10, outputTokens: 5 },
+      metrics: { latencyMs: 42 },
+    }));
+    const client = new BedrockLlmClient("in.anthropic.claude-sonnet-5", { client: sdk(send) });
+    expect(await client.complete({ ...ask, json: true })).toEqual({
+      text: '{"ok":true}',
+      stopReason: "end_turn",
+      usage: { inputTokens: 10, outputTokens: 5 },
+      latencyMs: 42,
+    });
+    const [command] = send.mock.calls[0]! as unknown as [ConverseCommand];
+    expect(command).toBeInstanceOf(ConverseCommand);
+    expect(command.input).toEqual({
+      modelId: "in.anthropic.claude-sonnet-5",
+      system: [{ text: "sys" }],
+      messages: [{ role: "user", content: [{ text: "a" }] }],
+      inferenceConfig: { temperature: 0.2, maxTokens: 100 },
+    });
+  });
+
+  it("cuts off a call that never answers and reports it as retryable", async () => {
+    const hung = sdk(
+      (_command, { abortSignal }) =>
+        new Promise((_resolve, reject) => {
+          abortSignal.addEventListener("abort", () => reject(Object.assign(new Error("Request aborted"), { name: "AbortError" })));
+        }),
+    );
+    const err = await new BedrockLlmClient("m", { client: hung, timeoutMs: 20 }).complete(ask).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LlmError);
+    expect((err as LlmError).message).toMatch(/no answer in 20 ms/);
+    expect((err as LlmError).details).toEqual({ provider: "bedrock", retryable: true });
+  });
+
+  it("maps SDK errors to LlmError with the HTTP status", async () => {
+    const failing = (name: string, httpStatusCode: number) =>
+      new BedrockLlmClient("m", {
+        client: sdk(async () => {
+          throw Object.assign(new Error("nope"), { name, $metadata: { httpStatusCode } });
+        }),
+      });
+    const throttled = await failing("ThrottlingException", 429).complete(ask).catch((e: unknown) => e);
+    expect((throttled as LlmError).message).toBe("Bedrock ThrottlingException: nope");
+    expect((throttled as LlmError).details).toEqual({ provider: "bedrock", status: 429, retryable: true });
+    const invalid = await failing("ValidationException", 400).complete(ask).catch((e: unknown) => e);
+    expect((invalid as LlmError).details).toEqual({ provider: "bedrock", status: 400, retryable: false });
   });
 });
 

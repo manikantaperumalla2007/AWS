@@ -12,8 +12,10 @@ import { runSupervisor } from "./supervisor.js";
 
 /** A QUEUED job only holds the lock for the moment between acquiring it and sending its task. */
 const STALE_QUEUED_LOCK_MS = 2 * 60_000;
-/** An ended job keeps the lock until Instinct has been quiet this long (its answer to the stop, a late result). */
+/** An ended job keeps the lock until Instinct has been quiet this long (its answer to the stop, a late result)... */
 const DRAIN_QUIET_MS = 60_000;
+/** ...but no longer than this after it ended: an Instinct that keeps talking must not hold up the queue. */
+const DRAIN_MAX_MS = 5 * 60_000;
 /** Sweeper supervisor attempts for a VERIFYING job before it is ended. */
 const MAX_VERIFY_ATTEMPTS = 3;
 /** A supervisor call that failed on an Instinct event is retried after this long... */
@@ -66,29 +68,34 @@ function latest(base: string, ...others: Array<string | null | undefined>): stri
 
 /**
  * An ended job that still holds the lock: after a stop the lock drains until Instinct
- * has been quiet for a minute, so its late messages never reach the next job. Also
- * covers an endJob that died before releasing the lock or the conversation.
+ * has been quiet for a minute (at most five minutes), so its late messages don't reach
+ * the next job. Also covers an endJob that died before releasing the lock or the conversation.
  */
 async function releaseEnded(deps: EngineDeps, job: JobRecord): Promise<void> {
   const { store } = deps;
-  if (msSince(deps, latest(job.endedAt ?? job.updatedAt, job.lastInstinctAt)) < DRAIN_QUIET_MS) return;
+  const endedAt = job.endedAt ?? job.updatedAt;
+  const quiet = msSince(deps, latest(endedAt, job.lastInstinctAt)) >= DRAIN_QUIET_MS;
+  if (!quiet && msSince(deps, endedAt) < DRAIN_MAX_MS) return;
   if (await store.releaseLock(job.jobId, isoNow(deps))) {
-    if (job.stopSentAt) {
-      await logEvent(deps, job.jobId, "system", "LOCK_RELEASED", "Released the Instinct lock: Instinct went quiet after the stop", {
-        drained: true,
-      });
-    } else {
+    if (!job.stopSentAt) {
       await logEvent(deps, job.jobId, "system", "LOCK_RELEASED", `Released a stale lock (job ${job.status})`, { stale: true });
       deps.log.warn("sweeper released a stale lock", { jobId: job.jobId, status: job.status });
+    } else {
+      const why = quiet ? "Instinct went quiet after the stop" : "Instinct was still sending long after the stop";
+      await logEvent(deps, job.jobId, "system", "LOCK_RELEASED", `Released the Instinct lock: ${why}`, {
+        drained: true,
+        ...(quiet ? {} : { capped: true }),
+      });
+      if (!quiet) deps.log.warn("sweeper stopped waiting for Instinct to go quiet", { jobId: job.jobId });
     }
   }
 
   const conversation = await store.getConversation(job.conversationId);
   if (conversation?.activeJobId !== job.jobId) return;
   // Planning starts after this job's messages (incl. an OTP the user typed), not before them.
-  const endedAt = Date.parse(job.endedAt ?? job.updatedAt);
+  const endedAtMs = Date.parse(endedAt);
   const last = (await store.lastMessages(job.conversationId, RELEASE_LOOKBACK_MESSAGES))
-    .filter((m) => m.jobId === job.jobId || sortKeyTime(m.sk) <= endedAt)
+    .filter((m) => m.jobId === job.jobId || sortKeyTime(m.sk) <= endedAtMs)
     .at(-1);
   await store.releaseConversation(job.conversationId, job.jobId, last?.sk, isoNow(deps));
 }

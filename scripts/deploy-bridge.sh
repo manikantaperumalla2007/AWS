@@ -54,8 +54,6 @@ INSTANCE_ID=$(output BridgeInstanceId)
 BUCKET=$(output ScreenshotBucketName)
 OUTBOUND_URL=$(output OutboundQueueUrl)
 INBOUND_URL=$(output InboundQueueUrl)
-STACK_REGION=$(output Region)
-[ -n "$STACK_REGION" ] && REGION="$STACK_REGION"
 for name in INSTANCE_ID BUCKET OUTBOUND_URL INBOUND_URL; do
   [ -n "${!name}" ] || { echo "stack output missing for $name (was the stack deployed with createBridge=true?)" >&2; exit 1; }
 done

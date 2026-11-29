@@ -72,7 +72,6 @@ function harness(opts: { bodies?: string[]; connected?: boolean; jid?: string | 
     onSent: (jobId) => jobs.push(jobId),
     log: createLog((l) => lines.push(l)),
     clock,
-    idleWaitMs: 2000,
   };
   return { deps, queue, calls, lines, sentAt, jobs, clock, state };
 }

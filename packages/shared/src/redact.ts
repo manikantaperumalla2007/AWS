@@ -7,8 +7,8 @@
 // redacted when the text also names the document, so a 12-digit electricity
 // consumer number isn't hidden from the planner by mistake.
 
-export const ID_HIDDEN = "[ID hidden]";
-export const CODE_HIDDEN = "[code hidden]";
+const ID_HIDDEN = "[ID hidden]";
+const CODE_HIDDEN = "[code hidden]";
 
 // Verhoeff checksum (UIDAI uses it for the last Aadhaar digit).
 const D = [
@@ -41,8 +41,11 @@ export function verhoeffValid(digits: string): boolean {
   return c === 0;
 }
 
-/** Aadhaar: 12 digits, first digit 2-9. "1234 5678 9012" style grouping is always redacted. */
-const AADHAAR_GROUPED = /(?<![\p{N}])[2-9]\d{3}[ \-]\d{4}[ \-]\d{4}(?![\p{N}])/gu;
+/**
+ * Aadhaar: 12 digits, first digit 2-9. Three groups of four ("2345 6789 0124",
+ * also with dashes, dots or doubled spaces) are always redacted.
+ */
+const AADHAAR_GROUPED = /(?<![\p{N}])[2-9]\d{3}[ \t\u00A0.\-]{1,3}\d{4}[ \t\u00A0.\-]{1,3}\d{4}(?![\p{N}])/gu;
 const AADHAAR_PLAIN = /(?<![\p{N}])[2-9]\d{11}(?![\p{N}])/gu;
 const PAN = /(?<![\p{L}\p{N}])[A-Za-z]{5}\d{4}[A-Za-z](?![\p{L}\p{N}])/gu;
 const EPIC = /(?<![\p{L}\p{N}])[A-Za-z]{3}\d{7}(?![\p{L}\p{N}])/gu;
@@ -77,15 +80,13 @@ export function looksLikeCodeReply(text: string): boolean {
   return codes.length >= 1 && codes.length <= 2;
 }
 
-/** Hides code-like tokens (use while an OTP/captcha prompt is open or was just answered). */
-export function redactCodes(text: string): string {
-  return text.replace(CODE_TOKEN, CODE_HIDDEN);
-}
-
-/** Text a user typed, made safe for the LLM / job log. Codes only when `codes` is true. */
+/**
+ * Text a user typed, made safe for the LLM / job log. With `codes`, code-like
+ * tokens are hidden too (use while an OTP/captcha prompt is open or was just answered).
+ */
 export function redactUserText(text: string, opts: { codes?: boolean } = {}): string {
   const ids = redactIds(text);
-  return opts.codes ? redactCodes(ids) : ids;
+  return opts.codes ? ids.replace(CODE_TOKEN, CODE_HIDDEN) : ids;
 }
 
 /** Words in a NEED_INPUT[INFO/CHOICE/HELP] or untagged message that mean "send me the OTP / captcha". */
@@ -93,7 +94,7 @@ export function asksForCode(text: string): "OTP" | "CAPTCHA" | null {
   const otp = /\b(otp|one[\s-]?time\s+(pass(word|code)?|code)|verification\s+code)\b/i;
   const otpAsk = /\b(send|share|provide|enter|need|needed|required|give|tell|what\s+is|sent\s+to|received)\b/i;
   const captcha = /\bcaptcha\b/i;
-  const captchaAsk = /\b(read|type|enter|what\s+does|unable|can'?t|cannot|couldn'?t|text\s+in|tell\s+me)\b/i;
+  const captchaAsk = /\b(read|type|enter|what\s+does|unable|can['’]?t|cannot|couldn['’]?t|text\s+in|tell\s+me)\b/i;
   if (captcha.test(text) && captchaAsk.test(text)) return "CAPTCHA";
   if (otp.test(text) && otpAsk.test(text)) return "OTP";
   return null;

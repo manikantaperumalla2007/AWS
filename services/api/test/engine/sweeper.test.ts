@@ -75,10 +75,11 @@ describe("sweeper", () => {
     expect(await w.kinds(jobId)).toEqual(expect.arrayContaining(["TIMEOUT", "STOP_SENT", "LOCK_RELEASED"]));
   });
 
-  it("SENT with no reply at all also times out", async () => {
+  it("SENT with no reply at all also times out, keeping the request for a retry", async () => {
     w.clock.advance(11 * MINUTE);
     await w.sweep();
     expect((await w.job(jobId)).failure?.code).toBe("TIMEOUT");
+    expect((await w.store.getConversation(w.conversationId))!.contextStartSk).toBeNull();
   });
 
   it("15 minutes waiting on the user: FAILED USER_TIMEOUT with timeout_user", async () => {
@@ -178,5 +179,94 @@ describe("sweeper", () => {
     const job = await w.job("JORPHN");
     expect(job.status).toBe("ABORTED");
     expect(job.failure?.code).toBe("SUPERSEDED");
+  });
+});
+
+describe("the silence clock and the user's own delay", () => {
+  it("an OTP answered after 10.5 minutes is not killed as Instinct silence right after it is forwarded", async () => {
+    await w.instinctSays("NEED_INPUT[OTP]: OTP sent to XXXXXX3210");
+    w.clock.advance(10 * MINUTE + 30 * SECOND);
+    await w.sweep();
+    w.secrets.push("482913");
+    await w.userSays("482913");
+    expect(w.outbound.last()).toMatchObject({ kind: "OTP" });
+    expect((await w.job(jobId)).lastSentAt).not.toBeNull();
+
+    w.clock.advance(20 * SECOND);
+    await w.sweep();
+    const job = await w.job(jobId);
+    expect(job.status).toBe("RUNNING");
+    expect(w.outbound.last().kind).toBe("OTP");
+    // Nor is "the website's slow today" sent just because the user took a while.
+    expect(job.stagesSent).not.toContain("slow");
+
+    // Ten minutes after the forward with no word from Instinct: now it times out.
+    w.clock.advance(10 * MINUTE);
+    await w.sweep();
+    expect((await w.job(jobId)).failure?.code).toBe("TIMEOUT");
+  });
+});
+
+describe("verification attempts", () => {
+  it("the sweeper's verification doesn't use up the retry the supervisor may give a later FAILED", async () => {
+    await w.instinctSays(`DONE: ${DONE_JSON}`);
+    w.clock.advance(61 * SECOND);
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Please check the status page for the complaint number." }));
+    await w.sweep();
+    expect((await w.job(jobId)).status).toBe("RUNNING");
+
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Please try once more." }));
+    await w.instinctSays("FAILED: SITE_DOWN Portal returns 503");
+    expect(w.llm.input(-1)["counters"]).toMatchObject({ retryCount: 0 });
+  });
+});
+
+describe("timeouts that invite a retry keep the request", () => {
+  it("after USER_TIMEOUT, 'try again' is planned with the original request", async () => {
+    await w.instinctSays("NEED_INPUT[OTP]: OTP sent to XXXXXX3210");
+    w.clock.advance(16 * MINUTE);
+    await w.sweep();
+    expect((await w.job(jobId)).failure?.code).toBe("USER_TIMEOUT");
+
+    w.llm.reply(readyPlan({ status: "clarify", message_to_user: "Sure. Shall I file the bill complaint again?" }));
+    await w.userSays("I'm ready now, please try again");
+    const conversation = w.llm.conversation();
+    expect(conversation).toContain("My electricity bill is wrong, please file a complaint");
+    expect(conversation.at(-1)).toBe("I'm ready now, please try again");
+  });
+
+  it("after VERIFY_FAILED the request is kept too", async () => {
+    await w.instinctSays(`DONE: ${DONE_JSON}`);
+    w.llm.reply(...[1, 2, 3].map(() => new LlmError("down", { provider: "gemini" })));
+    for (let i = 0; i < 4; i++) {
+      w.clock.advance(MINUTE);
+      await w.sweep();
+    }
+    expect((await w.job(jobId)).failure?.code).toBe("VERIFY_FAILED");
+    expect((await w.store.getConversation(w.conversationId))!.contextStartSk).toBeNull();
+  });
+});
+
+describe("an ended job left holding the lock and its conversation", () => {
+  it("the sweeper releases both once Instinct is quiet; planning starts after the job's messages", async () => {
+    await w.instinctSays("NEED_INPUT[OTP]: OTP sent to XXXXXX3210");
+    w.secrets.push("482913");
+    const otpSk = await w.userSays("482913");
+    // endJob died right after its status write.
+    const at = w.clock.now().toISOString();
+    await w.store.updateJob(jobId, { status: "DONE", endedAt: at }, at);
+
+    await w.sweep();
+    expect(await w.store.getLockHolder()).toBe(jobId); // Instinct may still be finishing
+    w.clock.advance(61 * SECOND);
+    await w.sweep();
+    expect(await w.store.getLockHolder()).toBeNull();
+    const conversation = (await w.store.getConversation(w.conversationId))!;
+    expect(conversation.activeJobId).toBeNull();
+    expect(conversation.contextStartSk).toBe(otpSk);
+
+    w.llm.reply(readyPlan({ status: "clarify", message_to_user: "Glad to help! Anything else?" }));
+    await w.userSays("thanks");
+    expect(w.llm.conversation()).toEqual(["thanks"]);
   });
 });

@@ -34,7 +34,7 @@ export function screenForUser(text: string, language: Language | null): { text: 
   return leak.blocked ? { text: renderUserTemplate("leak_fallback", language), matches: leak.matches } : { text, matches: [] };
 }
 
-export interface SavedMessage {
+interface SavedMessage {
   sk: string;
   /**
    * What was saved (leak_fallback or the fallback if the original was blocked), with
@@ -43,7 +43,7 @@ export interface SavedMessage {
   text: string;
 }
 
-export interface SayOptions {
+interface SayOptions {
   /**
    * Skip the leak check: only for fixed templates that quote website text on purpose
    * (e.g. the consent quote). The caller must have removed braces from the quote.

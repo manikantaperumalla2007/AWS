@@ -26,7 +26,7 @@ describe("parseInstinctMessage: prefixes", () => {
     expect(events[0]).toMatchObject({ kind: "STATUS", text: "Opening the portal" });
   });
 
-  it.each([["✅ DONE: {}"], ["🔹STATUS: x"], ["👍🏽 STATUS: x"], ["1️⃣ STATUS: x"], ["🇮🇳 STATUS: x"]])(
+  it.each([["✅ DONE: {}"], ["🔹STATUS: x"], ["👍🏽 STATUS: x"], ["1️⃣ STATUS: x"], ["🇮🇳 STATUS: x"], ["👨‍💻 STATUS: x"]])(
     "strips leading emoji: %s",
     (msg) => {
       const [e] = parseInstinctMessage(msg);
@@ -166,6 +166,33 @@ describe("parseInstinctMessage: DONE", () => {
     if (e?.kind !== "DONE") throw new Error("expected DONE");
     expect(e.done).toBeNull();
   });
+
+  // As JS numbers they would lose digits, and DynamoDB can't store them.
+  it("keeps 16+ digit numbers exact, as strings", () => {
+    const [e] = parseInstinctMessage('DONE: {"result":"ok","reference_id":20261129000123456789,"n":12}');
+    if (e?.kind !== "DONE") throw new Error("expected DONE");
+    expect(e.done).toEqual({ result: "ok", reference_id: "20261129000123456789", n: 12 });
+  });
+
+  it("keeps long numbers in lists and negative ones exact too, and leaves decimals alone", () => {
+    const [e] = parseInstinctMessage('DONE: {"ids":[12345678901234567890,7],"balance":-12345678901234567,"amount":1234567890123456.5}');
+    if (e?.kind !== "DONE") throw new Error("expected DONE");
+    expect(e.done).toEqual({ ids: ["12345678901234567890", 7], balance: "-12345678901234567", amount: 1234567890123456.5 });
+  });
+
+  it("leaves a long number inside a text value alone", () => {
+    const [e] = parseInstinctMessage(
+      'DONE: {"result":"Application no: 20261129000123456789, submitted","reference_id":20261129000123456789}',
+    );
+    if (e?.kind !== "DONE") throw new Error("expected DONE");
+    expect(e.done).toEqual({
+      result: "Application no: 20261129000123456789, submitted",
+      reference_id: "20261129000123456789",
+    });
+    const [curly] = parseInstinctMessage("DONE: {“result”:“ref: 1234567890123456789, ok”,“reference_id”:1234567890123456789}");
+    if (curly?.kind !== "DONE") throw new Error("expected DONE");
+    expect(curly.done).toEqual({ result: "ref: 1234567890123456789, ok", reference_id: "1234567890123456789" });
+  });
 });
 
 describe("parseInstinctMessage: FAILED", () => {
@@ -194,9 +221,9 @@ describe("parseInstinctMessage: FAILED", () => {
     expect(e).toMatchObject({ code: "UNKNOWN", knownCode: false, reason: "the site is down" });
   });
 
-  it("handles a bare FAILED:", () => {
+  it("handles a bare FAILED: like any FAILED without a code", () => {
     const [e] = parseInstinctMessage("FAILED:");
-    expect(e).toMatchObject({ kind: "FAILED", code: "UNKNOWN", reason: "" });
+    expect(e).toMatchObject({ kind: "FAILED", code: "UNKNOWN", knownCode: false, reason: "" });
   });
 });
 

@@ -20,7 +20,6 @@ const ctx = (over: Partial<ClassifyContext> = {}): ClassifyContext => ({
   instinctJid: INSTINCT,
   lidToPn: new Map(),
   nowMs: NOW,
-  maxAgeMs: MAX_MESSAGE_AGE_MS,
   ...over,
 });
 const msg = (key: Partial<IncomingMessage["key"]>, message: IncomingMessage["message"] = { conversation: "hi" }) =>

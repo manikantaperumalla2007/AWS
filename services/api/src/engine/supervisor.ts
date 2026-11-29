@@ -184,7 +184,7 @@ async function applyDecision(
 
   const now = isoNow(deps);
   const current =
-    effect.kind === "none" ? job : await store.updateJob(jobId, transition(job, effect, latest, ctx, now, keepTrying), now, [job.status]);
+    effect.kind === "none" ? job : await store.updateJob(jobId, transition(job, effect, ctx, now, keepTrying), now, [job.status]);
   await logEvent(deps, jobId, "router", "SUPERVISOR", decision.reason, {
     action: decision.action,
     verified: decision.verified,
@@ -220,7 +220,13 @@ async function applyDecision(
     case "final":
       return finalToUser(deps, ctx, current, effect.text, decision.verified, events, latest);
     case "abort":
-      await endJob(deps, current, "ABORTED", { toUser: effect.text, stopInstinct: true, logAs: { from: "router", kind: "ABORT" } });
+      await endJob(deps, current, "ABORTED", {
+        toUser: effect.text,
+        // If the leak check blocks the LLM's message, the user is still told the job stopped.
+        fallbackToUser: renderExtraTemplate("final_failed", ctx.language),
+        stopInstinct: true,
+        logAs: { from: "router", kind: "ABORT" },
+      });
       return;
   }
 }
@@ -254,17 +260,14 @@ function effectOf(decision: SupervisorOutput, ctx: Ctx, forced: boolean): Effect
 }
 
 /** The job change that goes with an effect; written only if the status is still the one the LLM saw. */
-function transition(job: JobRecord, effect: Effect, latest: JobEventRecord, ctx: Ctx, now: string, keepTrying: boolean): JobPatch {
+function transition(job: JobRecord, effect: Effect, ctx: Ctx, now: string, keepTrying: boolean): JobPatch {
   const patch: JobPatch = job.pendingDecision ? { pendingDecision: null } : {};
   if (effect.kind === "reply") {
-    // Instinct is working again. An open OTP/captcha/consent prompt stays open, and so does
-    // the user's open question unless this reply acts on their answer to it.
+    // Instinct is working again. A prompt or question to the user stays open: only their
+    // answer closes it (handleReply does, before the supervisor sees the answer).
     if (job.status === "VERIFYING") {
       patch.status = "RUNNING";
       patch.verifyingSince = null;
-    } else if (job.status === "WAITING_USER" && job.pending?.type === "ROUTER_QUESTION" && latest.kind === "USER_ANSWER") {
-      patch.status = "RUNNING";
-      patch.pending = null;
     }
     if (keepTrying) patch.counters = { ...job.counters, routerExchanges: LIMITS.maxRouterExchanges - KEEP_TRYING_EXCHANGES };
   } else if (effect.kind === "ask" && !waitingOnCode(job)) {
@@ -295,11 +298,10 @@ function answersForcedQuestion(events: readonly JobEventRecord[], latest: JobEve
   return question?.meta["forced"] === true;
 }
 
-/** Instinct's latest FAILED report, unless a DONE came after it. */
-function reportedFailure(events: readonly JobEventRecord[], latest: JobEventRecord): JobEventRecord | undefined {
+/** Instinct's latest word that it finished: its last DONE or FAILED event. */
+function lastReport(events: readonly JobEventRecord[], latest: JobEventRecord): JobEventRecord | undefined {
   const all = events.some((e) => e.sk === latest.sk) ? events : [...events, latest];
-  const last = all.filter((e) => e.from === "instinct" && (e.kind === "FAILED" || e.kind === "DONE")).at(-1);
-  return last?.kind === "FAILED" ? last : undefined;
+  return all.filter((e) => e.from === "instinct" && (e.kind === "FAILED" || e.kind === "DONE")).at(-1);
 }
 
 async function replyToAgent(
@@ -341,20 +343,28 @@ async function finalToUser(
   events: readonly JobEventRecord[],
   latest: JobEventRecord,
 ): Promise<void> {
-  // FAILED if not verified and Instinct reported a failure (Section 5.3), even if the user was asked about it first.
-  const failure = verified ? undefined : reportedFailure(events, latest);
+  const report = lastReport(events, latest);
+  // FAILED if not verified and Instinct's last report was a failure (Section 5.3), even if the
+  // user was asked about it first; a failure it got past (a later DONE) doesn't count.
+  const failure = !verified && report?.kind === "FAILED" ? report : undefined;
+  // Instinct has finished only if it said DONE or FAILED and was sent nothing since. Otherwise
+  // (e.g. the user answered a question with "stop") it is still at work: stop it, and let the
+  // lock drain so what it sends next can't reach another job.
+  const finished = report !== undefined && !(job.lastSentAt && Date.parse(job.lastSentAt) > sortKeyTime(report.sk));
   const rawRef = job.result?.["reference_id"];
   const ref = typeof rawRef === "string" || typeof rawRef === "number" ? String(rawRef).replace(/[{}]/g, "").trim() : "";
   // If the leak check blocks the LLM's message, the user still gets the outcome, not "checking something".
-  const fallback = failure
-    ? renderExtraTemplate("final_failed", ctx.language)
-    : ref
-      ? renderExtraTemplate("final_done", ctx.language, { ref })
-      : renderExtraTemplate("final_done_no_ref", ctx.language);
+  const fallback =
+    failure || (!verified && !finished)
+      ? renderExtraTemplate("final_failed", ctx.language)
+      : ref
+        ? renderExtraTemplate("final_done", ctx.language, { ref })
+        : renderExtraTemplate("final_done_no_ref", ctx.language);
   await endJob(deps, job, failure ? "FAILED" : "DONE", {
     toUser: text,
     fallbackToUser: fallback,
     attachments: job.screenshots,
+    stopInstinct: !finished,
     ...(failure
       ? {
           failure: { code: String(failure.meta["code"] ?? "UNKNOWN"), reason: String(failure.meta["reason"] ?? "") },

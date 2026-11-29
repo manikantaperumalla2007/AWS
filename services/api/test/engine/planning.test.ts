@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EXTRACT_SYSTEM_PROMPT, LlmError, PLANNING_SYSTEM_PROMPT, newSortKey } from "@govagent/shared";
-import { PROFILE, SECOND, World, readyPlan, sup } from "./harness.js";
+import { EXTRACT_SYSTEM_PROMPT, LlmError, PLANNING_SYSTEM_PROMPT, newSortKey, type JobRecord } from "@govagent/shared";
+import { PAYMENT_READY, PROFILE, SECOND, World, readyPlan, sup } from "./harness.js";
 
 let w: World;
 beforeEach(async () => {
@@ -76,8 +76,7 @@ describe("planning (process Lambda, no active job)", () => {
 
     w.llm.reply(readyPlan({ status: "clarify", message_to_user: "What should I do?" }));
     await w.userSays("thanks");
-    const convo = w.llm.input(-1)["conversation"] as Array<{ text: string }>;
-    expect(convo.map((m) => m.text)).toEqual(["thanks"]);
+    expect(w.llm.conversation()).toEqual(["thanks"]);
   });
 
   it("missing fields: the extractor saves what the user typed and the job starts", async () => {
@@ -159,13 +158,34 @@ describe("planning (process Lambda, no active job)", () => {
     expect(w.outbound.sent.map((m) => m.jobId)).toEqual([first]);
 
     // The first job ends (payment handoff); the queued one starts.
-    await w.instinctSays("PAYMENT_READY: Pay Rs 100 at https://pay.example.gov.in/p/1 Reference: APP99001");
+    await w.instinctSays(PAYMENT_READY);
     expect((await w.job(first)).status).toBe("DONE");
     expect(await w.store.getLockHolder()).toBe(second);
     expect((await w.job(second)).status).toBe("SENT");
     expect(w.outbound.last()).toMatchObject({ jobId: second, kind: "TASK" });
     expect(w.outbound.last().text).toContain("full_name: Ravi Kumar");
     expect((await w.assistantTexts(otherConv)).at(-1)).toBe("Kaam shuru, website khol rahe hain.");
+  });
+
+  it("two messages planned at once: the job that loses the conversation is ended SUPERSEDED with a holding reply", async () => {
+    // Another message's job claims the conversation between this one's createJob and its claim.
+    const create = w.store.createJob.bind(w.store);
+    w.store.createJob = async (job: JobRecord) => {
+      const created = await create(job);
+      await w.store.claimConversation(w.conversationId, "JOTHER", w.clock.now().toISOString());
+      return created;
+    };
+    w.llm.reply(readyPlan());
+    await w.userSays("My electricity bill is wrong, please file a complaint");
+
+    const job = [...w.store.jobs.values()][0]!;
+    expect(job.status).toBe("ABORTED");
+    expect(job.failure?.code).toBe("SUPERSEDED");
+    expect(job.endedAt).toEqual(expect.any(String));
+    expect(await w.assistantTexts()).toEqual(["Still working on it, I'll update you shortly."]);
+    expect(w.outbound.sent).toHaveLength(0);
+    expect(await w.store.getLockHolder()).toBeNull();
+    expect((await w.store.getConversation(w.conversationId))!.activeJobId).toBe("JOTHER");
   });
 
   it("a user message while the job is RUNNING gets the holding reply", async () => {
@@ -187,6 +207,23 @@ describe("planning (process Lambda, no active job)", () => {
     await w.userSays("one more thing");
     expect((await w.assistantTexts()).at(-1)).toBe("What else can I help with?");
     expect((await w.store.getConversation(w.conversationId))!.activeJobId).toBeNull();
+  });
+
+  it("planning after a finished-but-unreleased job sees only the new message, not what was typed for the old one", async () => {
+    w.secrets.push("482913");
+    const jobId = await w.startJob();
+    await w.instinctSays("NEED_INPUT[OTP]: OTP sent to XXXXXX3210");
+    const otpSk = await w.userSays("482913");
+    // endJob wrote the status, then the Lambda died before releasing the conversation.
+    w.store.jobs.get(jobId)!.status = "DONE";
+
+    w.llm.reply(readyPlan({ status: "clarify", message_to_user: "Anything else I can help with?" }));
+    await w.userSays("thanks");
+    expect(w.llm.conversation()).toEqual(["thanks"]);
+    const conv = await w.store.getConversation(w.conversationId);
+    expect(conv!.activeJobId).toBeNull();
+    expect(conv!.contextStartSk).toBe(otpSk);
+    expect(w.store.jobs.size).toBe(1); // the old complaint wasn't planned again
   });
 
   it("task send failure ends the job FAILED SEND_FAILED and frees the lock", async () => {

@@ -7,7 +7,7 @@ import { z } from "zod";
 
 export const QUEUE_GROUP_ID = "instinct";
 
-export const OUTBOUND_KINDS = ["TASK", "REPLY", "OTP", "CAPTCHA", "CONSENT", "STOP"] as const;
+const OUTBOUND_KINDS = ["TASK", "REPLY", "OTP", "CAPTCHA", "CONSENT", "STOP"] as const;
 export type OutboundKind = (typeof OUTBOUND_KINDS)[number];
 
 /** Backend -> bridge: one WhatsApp text to send to Instinct. The text may hold profile values: never log it. */

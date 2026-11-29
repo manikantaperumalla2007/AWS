@@ -27,7 +27,7 @@ export function profileFieldNames(profile: Record<string, string | undefined>): 
     .sort();
 }
 
-export function registryForRouter(sites: SiteEntry[]) {
+function registryForRouter(sites: SiteEntry[]) {
   return sites.map((s) => ({
     id: s.siteId,
     authority: s.authority,

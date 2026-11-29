@@ -12,6 +12,7 @@ export interface GeminiOptions {
   apiKey: string;
   /** generationConfig.thinkingConfig.thinkingLevel, e.g. "LOW". Omitted when unset. */
   thinkingLevel?: string;
+  /** Per request (headers and body). A timeout is not retried. */
   timeoutMs?: number;
   /** Retries on 429 / 5xx. Waits longer than maxRetryWaitMs are not attempted. */
   maxRetries?: number;
@@ -43,8 +44,8 @@ export class GeminiLlmClient implements LlmClient {
     if (!opts.apiKey) throw new Error("Gemini API key is missing");
     if (!/^[a-z0-9][a-z0-9.\-]*$/i.test(modelId)) throw new Error(`Invalid Gemini model id: ${modelId}`);
     this.opts = {
-      // Worst case must fit inside the Lambda timeout: callJson makes up to 2 calls,
-      // each up to (1 + maxRetries) requests of timeoutMs plus waits.
+      // Defaults for a model used without a fallback; createLlmClient (llm/index.ts)
+      // holds the time budget and tightens these when a fallback model is set.
       timeoutMs: 25_000,
       maxRetries: 1,
       maxRetryWaitMs: 10_000,
@@ -85,7 +86,20 @@ export class GeminiLlmClient implements LlmClient {
         throw new LlmError(`Gemini request failed: ${(err as Error).message}`, { provider: "gemini", retryable: true });
       }
 
-      const data = (await res.json().catch(() => ({}))) as GeminiResponseBody;
+      let data: GeminiResponseBody;
+      try {
+        data = (await res.json()) as GeminiResponseBody;
+      } catch (err) {
+        // An error page need not be JSON. A 200 whose body can't be read (timeout or dropped
+        // connection mid-body) is a failed request, worth another model.
+        if (res.ok) {
+          throw new LlmError(`Gemini response could not be read: ${(err as Error).message}`, {
+            provider: "gemini",
+            retryable: true,
+          });
+        }
+        data = {};
+      }
 
       if (!res.ok) {
         const retryable = res.status === 429 || res.status >= 500;

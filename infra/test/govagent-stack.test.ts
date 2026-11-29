@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import * as cdk from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { BRIDGE_SSM_AGENT_ACTIONS, configFromContext, GovAgentStack } from "../lib/govagent-stack.js";
+import { configFromContext, GovAgentStack } from "../lib/govagent-stack.js";
 
 const CDK_JSON = JSON.parse(readFileSync(new URL("../cdk.json", import.meta.url), "utf8")) as {
   app: string;
@@ -74,6 +74,23 @@ function functionRoleId(template: Template, name: string): string {
   return (props(fn)["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
 }
 
+/**
+ * The bridge's EC2 role: `attached` holds the statements of its AWS::IAM::Policy resources,
+ * `all` those plus the policies declared on the role itself.
+ */
+function bridgeRole(template: Template): { roleId: string; role: Resource; attached: Statement[]; all: Statement[] } {
+  const ec2Roles = resources(template, "AWS::IAM::Role").filter(([, r]) =>
+    JSON.stringify(props(r)["AssumeRolePolicyDocument"]).includes("ec2.amazonaws.com"),
+  );
+  expect(ec2Roles).toHaveLength(1);
+  const [[roleId, role] = ["", { Type: "" }]] = ec2Roles;
+  const inline = ((props(role)["Policies"] as Array<{ PolicyDocument: { Statement: Statement[] } }> | undefined) ?? []).flatMap(
+    (p) => p.PolicyDocument.Statement,
+  );
+  const attached = statements(template, roleId);
+  return { roleId, role, attached, all: [...inline, ...attached] };
+}
+
 const asList = <T>(v: T | T[]): T[] => (Array.isArray(v) ? v : [v]);
 
 /** Actions granted on any resource whose JSON contains `fragment` (a logical id or ARN piece). */
@@ -103,6 +120,54 @@ const FUNCTIONS: Array<[name: string, timeout: number]> = [
   ["govagent-process", 240],
   ["govagent-inbound", 240],
   ["govagent-sweeper", 90],
+];
+
+const GET = "dynamodb:GetItem";
+const PUT = "dynamodb:PutItem";
+const UPDATE = "dynamodb:UpdateItem";
+const QUERY = "dynamodb:Query";
+const SCAN = "dynamodb:Scan";
+
+/**
+ * The requests the engine makes through DynamoStore (services/api/src/lib/store-dynamo.ts)
+ * on the tables process, inbound and sweeper share.
+ */
+const ENGINE_TABLE_ACTIONS: Array<[table: string, actions: string[]]> = [
+  ["UsersTable", [GET, UPDATE]],
+  ["ConversationsTable", [GET, UPDATE]],
+  ["MessagesTable", [GET, PUT, QUERY]],
+  ["JobsTable", [GET, PUT, UPDATE, QUERY]],
+  ["JobEventsTable", [PUT, QUERY]],
+];
+
+/**
+ * AmazonSSMManagedInstanceCore v2 (aws iam get-policy-version, 2026-11-29) without
+ * ssm:GetParameter and ssm:GetParameters, which it allows on every parameter.
+ */
+const SSM_AGENT_ACTIONS = [
+  "ssm:DescribeAssociation",
+  "ssm:GetDeployablePatchSnapshotForInstance",
+  "ssm:GetDocument",
+  "ssm:DescribeDocument",
+  "ssm:GetManifest",
+  "ssm:ListAssociations",
+  "ssm:ListInstanceAssociations",
+  "ssm:PutInventory",
+  "ssm:PutComplianceItems",
+  "ssm:PutConfigurePackageResult",
+  "ssm:UpdateAssociationStatus",
+  "ssm:UpdateInstanceAssociationStatus",
+  "ssm:UpdateInstanceInformation",
+  "ssmmessages:CreateControlChannel",
+  "ssmmessages:CreateDataChannel",
+  "ssmmessages:OpenControlChannel",
+  "ssmmessages:OpenDataChannel",
+  "ec2messages:AcknowledgeMessage",
+  "ec2messages:DeleteMessage",
+  "ec2messages:FailMessage",
+  "ec2messages:GetEndpoint",
+  "ec2messages:GetMessages",
+  "ec2messages:SendReply",
 ];
 
 const ROUTE_KEYS = [
@@ -222,7 +287,8 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     });
     t.hasResourceProperties("AWS::SQS::Queue", {
       QueueName: "govagent-inbound.fifo",
-      VisibilityTimeout: 480,
+      // Twice the inbound Lambda's timeout: a crashed run blocks the one FIFO group for at most 8 minutes.
+      VisibilityTimeout: 2 * 240,
       RedrivePolicy: { deadLetterTargetArn: { "Fn::GetAtt": [inboundDlq, "Arn"] }, maxReceiveCount: 3 },
     });
     t.resourceCountIs("AWS::SQS::QueuePolicy", 4);
@@ -271,7 +337,8 @@ describe("GovAgentStack (cdk.json defaults)", () => {
         ROUTER_PROVIDER: "gemini",
         ROUTER_MODEL_ID: "gemini-3.5-flash-lite",
         ROUTER_THINKING_LEVEL: "MINIMAL",
-        ROUTER_FALLBACK_MODEL_ID: "gemini-3.1-flash-lite",
+        ROUTER_FALLBACK_MODEL_ID: "gemini-3.6-flash",
+        ROUTER_FALLBACK_THINKING_LEVEL: "MINIMAL",
         GEMINI_API_KEY_PARAM: "/govagent/gemini-api-key",
         NODE_OPTIONS: "--enable-source-maps",
       });
@@ -375,16 +442,11 @@ describe("GovAgentStack (cdk.json defaults)", () => {
   });
 
   it("gives the bridge role the SSM agent actions plus exactly its queue, bucket and parameter access", () => {
-    const ec2Roles = resources(t, "AWS::IAM::Role").filter(([, r]) =>
-      JSON.stringify(props(r)["AssumeRolePolicyDocument"]).includes("ec2.amazonaws.com"),
-    );
-    expect(ec2Roles).toHaveLength(1);
-    const [[roleId, role] = ["", { Type: "" }]] = ec2Roles;
-    // Inline copy of AmazonSSMManagedInstanceCore without ssm:GetParameter(s) (see fix-infra.test.ts).
+    const { roleId, role, attached: s } = bridgeRole(t);
+    // No managed policy: AmazonSSMManagedInstanceCore would let the host read every parameter.
     expect(props(role)["ManagedPolicyArns"]).toBeUndefined();
     t.hasResourceProperties("AWS::IAM::InstanceProfile", { Roles: [{ Ref: roleId }] });
 
-    const s = statements(t, roleId);
     expect(actionsOn(s, "OutboundQueue")).toEqual(
       new Set(["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"]),
     );
@@ -400,6 +462,36 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     expect(allActions(s).size).toBe(8); // nothing beyond the grants above
   });
 
+  it("lets the bridge read only its two plain parameters, with no KMS or Secrets Manager access", () => {
+    const { all } = bridgeRole(t);
+    const allowed = ["parameter/govagent/instinct-jid", "parameter/govagent/bridge-phone"];
+    for (const s of all.filter((st) => st.Effect === "Allow")) {
+      const reads = asList(s.Action).filter((a) => /^ssm:(GetParameter|GetParameters|GetParametersByPath|\*)$/.test(a) || a === "*");
+      if (reads.length === 0) continue;
+      expect(reads).toEqual(["ssm:GetParameter"]);
+      const arns = asList(s.Resource).map((r) => JSON.stringify(r));
+      expect(arns).not.toContain('"*"');
+      for (const arn of arns) expect(allowed.some((a) => arn.includes(a)), arn).toBe(true);
+    }
+    const kmsOrSecrets = all.flatMap((s) => asList(s.Action)).filter((a) => /^(kms|secretsmanager):/.test(a));
+    expect(kmsOrSecrets).toEqual([]);
+  });
+
+  it("keeps Session Manager and Run Command working on the bridge: the managed policy's other actions, on *", () => {
+    const agent = bridgeRole(t).all.filter((s) => asList(s.Resource).includes("*"));
+    expect(agent).toHaveLength(1);
+    expect(agent[0]!.Effect).toBe("Allow");
+    expect([...asList(agent[0]!.Action)].sort()).toEqual([...SSM_AGENT_ACTIONS].sort());
+    for (const a of [
+      "ssm:UpdateInstanceInformation",
+      "ssmmessages:CreateControlChannel",
+      "ssmmessages:OpenDataChannel",
+      "ec2messages:GetMessages",
+    ]) {
+      expect(asList(agent[0]!.Action)).toContain(a);
+    }
+  });
+
   it("has no wildcard actions, and Resource \"*\" only for the bridge's SSM agent actions", () => {
     const docs = [
       ...resources(t, "AWS::IAM::Policy").map(([, p]) => props(p)["PolicyDocument"]),
@@ -411,20 +503,18 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     for (const s of docs.flatMap((d) => d.Statement)) {
       for (const action of asList(s.Action)) expect(action).not.toContain("*");
       // The SSM agent's actions mostly take no ARN; they never include reading parameters.
-      if (asList(s.Resource).includes("*")) expect(asList(s.Action)).toEqual([...BRIDGE_SSM_AGENT_ACTIONS]);
+      if (asList(s.Resource).includes("*")) expect(asList(s.Action)).toEqual(SSM_AGENT_ACTIONS);
     }
   });
 
   it("scopes the api Lambda to its tables, the process Lambda, its API key and screenshot reads", () => {
     const s = statements(t, functionRoleId(t, "govagent-api"));
-    expect(actionsOn(s, "UsersTable")).toContain("dynamodb:PutItem");
-    expect(actionsOn(s, "ConversationsTable")).toContain("dynamodb:UpdateItem");
-    expect(actionsOn(s, "MessagesTable")).toContain("dynamodb:PutItem");
-    for (const table of ["JobsTable", "JobEventsTable"]) {
-      expect(actionsOn(s, table)).toContain("dynamodb:Query");
-      expect(actionsOn(s, table)).not.toContain("dynamodb:PutItem");
-      expect(actionsOn(s, table)).not.toContain("dynamodb:UpdateItem");
-    }
+    expect(actionsOn(s, "UsersTable")).toEqual(new Set([GET, PUT, UPDATE]));
+    expect(actionsOn(s, "ConversationsTable")).toEqual(new Set([GET, PUT, UPDATE]));
+    expect(actionsOn(s, "MessagesTable")).toEqual(new Set([PUT, QUERY]));
+    // Read-only: a job by its id, a job's events by range.
+    expect(actionsOn(s, "JobsTable")).toEqual(new Set([GET]));
+    expect(actionsOn(s, "JobEventsTable")).toEqual(new Set([QUERY]));
     expect(actionsOn(s, "SitesTable").size).toBe(0);
     expect(actionsOn(s, functionId(t, "govagent-process"))).toEqual(new Set(["lambda:InvokeFunction"]));
     expect(actionsOn(s, "parameter/govagent/api-key")).toEqual(new Set(["ssm:GetParameter"]));
@@ -434,39 +524,52 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     for (const forbidden of ["bedrock:InvokeModel", "sqs:SendMessage", "s3:PutObject"]) expect(all).not.toContain(forbidden);
   });
 
-  it("scopes the process Lambda: job tables, sites read, outbound send, Gemini key, Bedrock", () => {
-    const s = statements(t, functionRoleId(t, "govagent-process"));
-    for (const table of ["UsersTable", "ConversationsTable", "MessagesTable", "JobsTable", "JobEventsTable"]) {
-      expect(actionsOn(s, table)).toContain("dynamodb:UpdateItem");
+  it("grants for every kind of DynamoDB request the store sends, and no other", () => {
+    // The Lambdas' table grants list single actions, so a new kind of request in the store needs a new grant.
+    const store = readFileSync(new URL("../../services/api/src/lib/store-dynamo.ts", import.meta.url), "utf8");
+    const sent = new Set([...store.matchAll(/new (\w+)Command\(/g)].map((m) => m[1]));
+    expect(sent).toEqual(new Set(["Get", "Put", "Update", "Query", "Scan"]));
+
+    const granted = FUNCTIONS.flatMap(([name]) => [...allActions(statements(t, functionRoleId(t, name)))]);
+    expect(new Set(granted.filter((a) => a.startsWith("dynamodb:")))).toEqual(new Set([GET, PUT, UPDATE, QUERY, SCAN]));
+  });
+
+  it("allows the engine Lambdas only the DynamoDB requests the store makes on the job tables", () => {
+    for (const name of ["govagent-process", "govagent-inbound", "govagent-sweeper"]) {
+      const s = statements(t, functionRoleId(t, name));
+      for (const [table, actions] of ENGINE_TABLE_ACTIONS) {
+        expect(actionsOn(s, table), `${name} on ${table}`).toEqual(new Set(actions));
+      }
     }
-    expect(actionsOn(s, "/index/*")).toContain("dynamodb:Query"); // byStatus GSI
-    expect(actionsOn(s, "SitesTable")).toContain("dynamodb:Scan");
-    expect(actionsOn(s, "SitesTable")).not.toContain("dynamodb:UpdateItem");
-    expect(actionsOn(s, "OutboundQueue")).toContain("sqs:SendMessage");
+  });
+
+  it("scopes the process Lambda: sites scan, outbound send, Gemini key, Bedrock", () => {
+    const s = statements(t, functionRoleId(t, "govagent-process"));
+    expect(actionsOn(s, "/index/*")).toContain(QUERY); // byStatus GSI
+    expect(actionsOn(s, "SitesTable")).toEqual(new Set([SCAN]));
+    expect(actionsOn(s, "OutboundQueue")).toEqual(new Set(["sqs:SendMessage"]));
     expect(actionsOn(s, "parameter/govagent/gemini-api-key")).toEqual(new Set(["ssm:GetParameter"]));
     expect(actionsOn(s, "parameter/govagent/api-key").size).toBe(0);
-    expect(actionsOn(s, ":inference-profile/*")).toEqual(
-      new Set(["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]),
-    );
-    expect(actionsOn(s, "::foundation-model/*")).toEqual(new Set(["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]));
+    // The Converse API needs InvokeModel only.
+    expect(actionsOn(s, ":inference-profile/*")).toEqual(new Set(["bedrock:InvokeModel"]));
+    expect(actionsOn(s, "::foundation-model/*")).toEqual(new Set(["bedrock:InvokeModel"]));
     expect(allActions(s)).not.toContain("sqs:ReceiveMessage");
     expect(allActions(s)).not.toContain("lambda:InvokeFunction");
   });
 
-  it("lets inbound consume the inbound queue and write sites; sweeper only reads sites and has no inbound queue", () => {
+  it("lets inbound consume the inbound queue and append to sites; the sweeper touches neither", () => {
     const inbound = statements(t, functionRoleId(t, "govagent-inbound"));
     for (const action of ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]) {
       expect(actionsOn(inbound, "InboundQueue")).toContain(action);
     }
-    expect(actionsOn(inbound, "SitesTable")).toContain("dynamodb:UpdateItem");
-    expect(actionsOn(inbound, "OutboundQueue")).toContain("sqs:SendMessage");
+    expect(actionsOn(inbound, "SitesTable")).toEqual(new Set([UPDATE]));
+    expect(actionsOn(inbound, "OutboundQueue")).toEqual(new Set(["sqs:SendMessage"]));
     expect(allActions(inbound)).toContain("bedrock:InvokeModel");
 
     const sweeper = statements(t, functionRoleId(t, "govagent-sweeper"));
-    expect(actionsOn(sweeper, "SitesTable")).toContain("dynamodb:GetItem");
-    expect(actionsOn(sweeper, "SitesTable")).not.toContain("dynamodb:UpdateItem");
-    expect(actionsOn(sweeper, "JobsTable")).toContain("dynamodb:UpdateItem");
-    expect(actionsOn(sweeper, "OutboundQueue")).toContain("sqs:SendMessage");
+    expect(actionsOn(sweeper, "SitesTable").size).toBe(0);
+    expect(actionsOn(sweeper, "JobsTable")).toContain(UPDATE);
+    expect(actionsOn(sweeper, "OutboundQueue")).toEqual(new Set(["sqs:SendMessage"]));
     expect(actionsOn(sweeper, "InboundQueue").size).toBe(0);
     expect(allActions(sweeper)).toContain("bedrock:InvokeModel");
   });
@@ -484,6 +587,8 @@ describe("GovAgentStack (Bedrock router, no bridge, context given as CLI strings
       routerProvider: "bedrock",
       routerModelId: "in.anthropic.claude-sonnet-5",
       routerThinkingLevel: "",
+      routerFallbackModelId: "",
+      routerFallbackThinkingLevel: "",
     });
   }, SYNTH_TIMEOUT);
 
@@ -494,11 +599,13 @@ describe("GovAgentStack (Bedrock router, no bridge, context given as CLI strings
     expect(Object.keys(t.toJSON()["Outputs"] as object).sort()).toEqual(OUTPUTS.filter((o) => o !== "BridgeInstanceId").sort());
   });
 
-  it("passes the router settings through and omits an empty thinking level", () => {
+  it("passes the router settings through and omits the empty optional ones", () => {
     for (const [name] of FUNCTIONS) {
       const env = environment(t, name);
       expect(env).toMatchObject({ ROUTER_PROVIDER: "bedrock", ROUTER_MODEL_ID: "in.anthropic.claude-sonnet-5" });
-      expect(env).not.toHaveProperty("ROUTER_THINKING_LEVEL");
+      for (const unset of ["ROUTER_THINKING_LEVEL", "ROUTER_FALLBACK_MODEL_ID", "ROUTER_FALLBACK_THINKING_LEVEL"]) {
+        expect(env).not.toHaveProperty(unset);
+      }
     }
     t.hasResourceProperties("AWS::SSM::Parameter", { Name: "/govagent/router-provider", Value: "bedrock" });
     t.hasResourceProperties("AWS::SSM::Parameter", { Name: "/govagent/router-model-id", Value: "in.anthropic.claude-sonnet-5" });
@@ -515,10 +622,21 @@ describe("configFromContext", () => {
       routerProvider: "gemini",
       routerModelId: "gemini-3.5-flash-lite",
       routerThinkingLevel: "MINIMAL",
-      routerFallbackModelId: "gemini-3.1-flash-lite",
+      routerFallbackModelId: "gemini-3.6-flash",
+      routerFallbackThinkingLevel: "MINIMAL",
       instinctJid: "16506401551@s.whatsapp.net",
       createBridge: true,
       bridgeInstanceType: "t3.small",
+    });
+  });
+
+  it("leaves the optional router settings empty when they are not given", () => {
+    const optional = ["routerThinkingLevel", "routerFallbackModelId", "routerFallbackThinkingLevel"];
+    const required = Object.fromEntries(Object.entries(CDK_JSON.context).filter(([key]) => !optional.includes(key)));
+    expect(configFromContext(new cdk.App({ context: required }))).toMatchObject({
+      routerThinkingLevel: "",
+      routerFallbackModelId: "",
+      routerFallbackThinkingLevel: "",
     });
   });
 

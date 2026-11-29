@@ -8,17 +8,18 @@ set -euo pipefail
 export AWS_PAGER=""
 
 STACK="GovAgentStack"
-LINES=200
+# Not LINES: under a terminal bash keeps overwriting that with the window height.
+LOG_LINES=200
 while [ $# -gt 0 ]; do
   case "$1" in
     --lines)
       [ $# -ge 2 ] || { echo "--lines needs a number" >&2; exit 64; }
-      LINES="$2"; shift 2;;
+      LOG_LINES="$2"; shift 2;;
     -h|--help) sed -n '6p' "$0" | sed 's/^# //'; exit 0;;
     *) echo "unknown argument: $1" >&2; exit 64;;
   esac
 done
-if ! [[ "$LINES" =~ ^[0-9]+$ ]] || [ "$LINES" -lt 1 ] || [ "$LINES" -gt 2000 ]; then
+if ! [[ "$LOG_LINES" =~ ^[0-9]{1,4}$ ]] || [ "$LOG_LINES" -lt 1 ] || [ "$LOG_LINES" -gt 2000 ]; then
   echo "--lines must be a number from 1 to 2000" >&2
   exit 64
 fi
@@ -37,7 +38,7 @@ trap 'rm -rf "$WORK"' EXIT
 # SSM returns at most 24,000 characters of output, and journalctl prints the
 # oldest line first, so the log is cut from the top to keep the newest lines.
 {
-  printf 'LINES=%q\n' "$LINES"
+  printf 'LOG_LINES=%q\n' "$LOG_LINES"
   cat <<'REMOTE'
 echo "== service"
 systemctl --no-pager status govagent-bridge -n 0 || true
@@ -45,8 +46,8 @@ if [ -f /var/lib/govagent-bridge/pairing-code.txt ]; then
   echo "== pairing code (enter it on the phone: WhatsApp > Linked devices > Link with phone number)"
   cat /var/lib/govagent-bridge/pairing-code.txt
 fi
-echo "== last $LINES log lines"
-out=$(journalctl -u govagent-bridge -n "$LINES" --no-pager -o short-iso 2>&1 || true)
+echo "== last $LOG_LINES log lines"
+out=$(journalctl -u govagent-bridge -n "$LOG_LINES" --no-pager -o short-iso 2>&1 || true)
 if [ "${#out}" -gt 20000 ]; then
   echo "(older lines cut to fit the SSM output limit; use --lines to ask for fewer)"
 fi

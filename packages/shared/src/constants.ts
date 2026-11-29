@@ -41,7 +41,6 @@ export const FAILURE_CODES = [
   "USER_DECLINED",
   "UNKNOWN",
 ] as const;
-export type FailureCode = (typeof FAILURE_CODES)[number];
 
 /** Appendix A: the only steps a plan's flow may use. */
 export const FLOW_STEPS = [
@@ -56,16 +55,14 @@ export const FLOW_STEPS = [
   "RETRIEVE",
   "PAY_HANDOFF",
 ] as const;
-export type FlowStep = (typeof FLOW_STEPS)[number];
 
 export const TASK_TYPES = ["COMPLAINT", "INFO", "APPLICATION", "STATUS_CHECK", "UPDATE_DETAILS"] as const;
-export type TaskType = (typeof TASK_TYPES)[number];
 
 export const LANGUAGES = ["en", "hi", "hinglish"] as const;
 export type Language = (typeof LANGUAGES)[number];
 
 /** Section 4: job state machine. */
-export const JOB_STATUSES = [
+const JOB_STATUSES = [
   "QUEUED",
   "SENT",
   "RUNNING",
@@ -82,28 +79,18 @@ export const ACTIVE_JOB_STATUSES = ["SENT", "RUNNING", "WAITING_USER", "VERIFYIN
 export const TERMINAL_JOB_STATUSES = ["DONE", "FAILED", "ABORTED"] as const satisfies readonly JobStatus[];
 
 /** Section 4: what a job is waiting on while WAITING_USER. */
-export const PENDING_TYPES = ["OTP", "CAPTCHA", "CONSENT", "ROUTER_QUESTION"] as const;
+const PENDING_TYPES = ["OTP", "CAPTCHA", "CONSENT", "ROUTER_QUESTION"] as const;
 export type PendingType = (typeof PENDING_TYPES)[number];
 
 /** Section 5.4: progress stages, in the order a job normally reaches them. */
 export const STAGES = ["started", "logging_in", "filling", "submitting", "slow"] as const;
 export type Stage = (typeof STAGES)[number];
 
-export const EVENT_SOURCES = ["instinct", "router", "user", "system"] as const;
+const EVENT_SOURCES = ["instinct", "router", "user", "system"] as const;
 export type EventSource = (typeof EVENT_SOURCES)[number];
 
 /** Global Instinct lock item in govagent-jobs (Section 4). */
 export const LOCK_ITEM_ID = "LOCK#instinct";
-
-/** Default table names (Section 4). Deployed code reads the real names from env. */
-export const TABLE_NAMES = {
-  users: "govagent-users",
-  conversations: "govagent-conversations",
-  messages: "govagent-messages",
-  jobs: "govagent-jobs",
-  jobEvents: "govagent-job-events",
-  sites: "govagent-sites",
-} as const;
 
 /** Code-enforced limits and timeouts (Sections 5.3, 5.7, Phase 4). */
 export const LIMITS = {

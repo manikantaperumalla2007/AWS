@@ -1,6 +1,6 @@
 // Section 5.1: parse one WhatsApp message from Instinct into events.
 
-import { FAILURE_CODES, NEED_TYPES, type NeedType, type SimplePrefix } from "./constants.js";
+import { FAILURE_CODES, NEED_TYPES, SIMPLE_PREFIXES, type NeedType, type SimplePrefix } from "./constants.js";
 
 export type ParsedEvent =
   | { kind: Exclude<SimplePrefix, "DONE" | "FAILED">; text: string; raw: string }
@@ -9,18 +9,17 @@ export type ParsedEvent =
   | { kind: "FAILED"; code: string; knownCode: boolean; reason: string; text: string; raw: string }
   | { kind: "UNTAGGED"; text: string; raw: string };
 
-export type ParsedEventKind = ParsedEvent["kind"];
-
 // Leading characters ignored before matching a prefix: whitespace, WhatsApp
-// formatting (* bold, _ italic, ~ strike, ` mono), emoji and their joiners,
-// variation selectors, skin tones and keycaps.
+// formatting (* bold, _ italic, ~ strike, ` mono), keycaps (digit + U+FE0F +
+// U+20E3), emoji, flags, the zero-width joiner and variation selectors emoji
+// are built with, and skin tones.
 const LEADING_NOISE =
-  /^(?:\s|[0-9#*]️?⃣|[*_~`]|\p{Extended_Pictographic}|\p{Regional_Indicator}|[‍︎️⃣]|[\u{1F3FB}-\u{1F3FF}])+/u;
+  /^(?:\s|[0-9#*]\uFE0F?\u20E3|[*_~`]|\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u200D\uFE0E\uFE0F\u20E3]|[\u{1F3FB}-\u{1F3FF}])+/u;
 
 // Formatting allowed between a prefix and its colon, e.g. "*STATUS*:".
 const FMT = "[*_~`\\s]*";
 
-const SIMPLE_RE = new RegExp(`^(STATUS|IMPROVISED|PAYMENT_READY|DONE|FAILED)${FMT}:`, "i");
+const SIMPLE_RE = new RegExp(`^(${SIMPLE_PREFIXES.join("|")})${FMT}:`, "i");
 const NEED_RE = new RegExp(`^NEED_INPUT${FMT}\\[\\s*(${NEED_TYPES.join("|")})\\s*\\]${FMT}:`, "i");
 
 function stripLeadingNoise(s: string): string {
@@ -83,14 +82,22 @@ export function extractFirstJsonObject(text: string): string | null {
   return null;
 }
 
+/**
+ * Integers of 16+ digits would lose precision as JS numbers, and DynamoDB's
+ * marshaller rejects unsafe integers: turn them into strings (e.g. a 20-digit
+ * application number). Digits inside a string value are left alone.
+ */
+function quoteLongIntegers(json: string): string {
+  return json.replace(/"(?:[^"\\]|\\.)*"|(?<![\w.+\-])-?\d{16,}(?![\d.eE])/g, (m) =>
+    m.startsWith('"') ? m : `"${m}"`,
+  );
+}
+
 /** JSON.parse that also tries again with curly quotes straightened (WhatsApp/phone keyboards). */
 function parseObject(json: string): Record<string, unknown> | null {
-  // Long digit runs (16+) would lose precision as JS numbers, and DynamoDB's marshaller rejects
-  // unsafe integers: keep them as strings (e.g. a 20-digit application number).
-  const safe = json.replace(/(:\s*)(-?\d{16,})(?=\s*[,}\]])/g, '$1"$2"');
-  for (const candidate of [safe, safe.replace(/[“”]/g, '"').replace(/[‘’]/g, "'")]) {
+  for (const candidate of [json, json.replace(/[“”]/g, '"').replace(/[‘’]/g, "'")]) {
     try {
-      const v: unknown = JSON.parse(candidate);
+      const v: unknown = JSON.parse(quoteLongIntegers(candidate));
       if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
     } catch {
       // try the next candidate
@@ -103,7 +110,7 @@ const KNOWN_CODES = new Set<string>(FAILURE_CODES);
 
 function parseFailed(body: string): { code: string; knownCode: boolean; reason: string } {
   const m = /^(\S+)\s*([\s\S]*)$/.exec(body);
-  if (!m) return { code: "UNKNOWN", knownCode: true, reason: "" };
+  if (!m) return { code: "UNKNOWN", knownCode: false, reason: "" };
   const token = m[1]!.replace(/[*_~`:;,.\-]+$/g, "").replace(/^[*_~`]+/, "");
   const upper = token.toUpperCase();
   if (KNOWN_CODES.has(upper)) return { code: upper, knownCode: true, reason: m[2]!.trim() };

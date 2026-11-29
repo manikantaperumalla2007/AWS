@@ -2,20 +2,18 @@
 // a fallback model. Free-tier Gemini models hit "503 high demand" spikes; one
 // model's spike should not stop the agent.
 
-import { LlmError, type LlmClient, type LlmRequest, type LlmResponse } from "./client.js";
+import { LlmError, type LlmClient, type LlmProvider, type LlmRequest, type LlmResponse } from "./client.js";
 
-/** Errors worth trying another model for: overload, rate limit, 5xx, timeouts, network. */
-export function isFallbackWorthy(err: unknown): boolean {
-  if (err instanceof LlmError) {
-    const { status, retryable } = err.details;
-    return retryable === true || status === 429 || status === 503 || (status !== undefined && status >= 500);
-  }
-  return false;
+/** Errors worth trying another model for: rate limit, 5xx, timeouts, network. */
+function isFallbackWorthy(err: unknown): boolean {
+  if (!(err instanceof LlmError)) return false;
+  const { status, retryable } = err.details;
+  return retryable === true || status === 429 || (status !== undefined && status >= 500);
 }
 
 export class FallbackLlmClient implements LlmClient {
-  readonly provider;
-  readonly modelId;
+  readonly provider: LlmProvider;
+  readonly modelId: string;
 
   constructor(
     private readonly primary: LlmClient,

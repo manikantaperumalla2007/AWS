@@ -41,7 +41,7 @@ function isOtherJobsScreenshot(jobId: string, s3Key: string): boolean {
   return folder !== null && folder !== jobId && looksLikeJobId(folder);
 }
 
-export interface EventLog {
+interface EventLog {
   from: EventSource;
   kind: string;
   /** Never the filled text: a {{field}} template or a hidden form. */
@@ -81,7 +81,7 @@ async function afterSend(deps: EngineDeps, jobId: string, kind: OutboundKind, wh
  * started: task sent. ended: the job could not start and was ended (lock released).
  * busy: another job holds the lock. skipped: the job is no longer QUEUED.
  */
-export type StartResult = "started" | "ended" | "busy" | "skipped";
+type StartResult = "started" | "ended" | "busy" | "skipped";
 
 export async function tryStartJob(deps: EngineDeps, jobId: string): Promise<StartResult> {
   const { store } = deps;
@@ -97,14 +97,15 @@ export async function tryStartJob(deps: EngineDeps, jobId: string): Promise<Star
   const ctx = await ctxForJob(deps, job);
   const task = renderInstinctTask(jobId, job.plan, ctx.profile);
   if (task.missing.length > 0) {
-    await endJob(deps, job, "FAILED", {
+    const ended = await endJob(deps, job, "FAILED", {
       failure: { code: "MISSING_DETAILS", reason: `Missing profile fields: ${task.missing.join(", ")}` },
       toUser: needDetailsText(task.missing, ctx.language),
       // Keep the chat context so the user's answer re-plans the same request.
       keepChatContext: true,
       startNext: false,
     });
-    await store.releaseLock(jobId, isoNow(deps)); // in case another invocation ended the job first
+    // Another invocation ended the job first, so endJob did nothing: free the lock taken above.
+    if (!ended) await store.releaseLock(jobId, isoNow(deps));
     return "ended";
   }
 
@@ -135,9 +136,9 @@ export async function tryStartJob(deps: EngineDeps, jobId: string): Promise<Star
   return "started";
 }
 
-export type EndStatus = "DONE" | "FAILED" | "ABORTED";
+type EndStatus = "DONE" | "FAILED" | "ABORTED";
 
-export interface EndJobOptions {
+interface EndJobOptions {
   toUser?: string;
   /** Saved instead of leak_fallback if toUser is blocked by the leak check. */
   fallbackToUser?: string;
@@ -148,7 +149,8 @@ export interface EndJobOptions {
   /**
    * Send Instinct "Please stop this job." The lock is then kept (drained) instead of
    * released: Instinct may still answer the stop or finish this job, and those messages
-   * must not reach the next job. The sweeper releases it once Instinct is quiet.
+   * must not reach the next job. The sweeper releases it once Instinct is quiet, or
+   * after a few minutes if it never is.
    */
   stopInstinct?: boolean;
   /** Also log the saved user message as this event (e.g. FINAL_TO_USER), before the lock is released. */
@@ -193,9 +195,7 @@ export async function endJob(
     await step(deps, jobId, "final message", async () => {
       const ctx = await ctxForJob(deps, ended);
       const attachments = (opts.attachments ?? []).filter((key) => !isOtherJobsScreenshot(jobId, key));
-      const saved = await sayToUser(deps, ctx, toUser, attachments, {
-        ...(opts.fallbackToUser !== undefined ? { fallback: opts.fallbackToUser } : {}),
-      });
+      const saved = await sayToUser(deps, ctx, toUser, attachments, { fallback: opts.fallbackToUser });
       finalSk = saved.sk;
       if (opts.logAs) await logEvent(deps, jobId, opts.logAs.from, opts.logAs.kind, saved.text, { status });
     });

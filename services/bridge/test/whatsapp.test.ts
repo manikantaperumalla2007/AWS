@@ -1,5 +1,9 @@
-import { DisconnectReason } from "@whiskeysockets/baileys";
-import { describe, expect, it } from "vitest";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DisconnectReason, type AuthenticationCreds } from "@whiskeysockets/baileys";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createLog } from "../src/log.js";
 import {
   backoffMs,
   decideReconnect,
@@ -8,7 +12,39 @@ import {
   formatPairingCode,
   isLinked,
   pairingCodeLine,
+  startWhatsApp,
+  type WhatsAppLink,
 } from "../src/whatsapp.js";
+
+/** One entry per makeWASocket() call: the config Baileys was given and the event handlers the bridge registered. */
+interface FakeSocket {
+  config: { logger: { error(record: unknown, msg?: string): void }; auth: { creds: Partial<AuthenticationCreds> }; qrTimeout?: number };
+  emit(event: string, payload: unknown): void;
+  requestPairingCode: ReturnType<typeof vi.fn>;
+}
+const sockets = vi.hoisted(() => [] as FakeSocket[]);
+
+// The real socket needs WhatsApp's servers; everything else in Baileys stays real.
+vi.mock("@whiskeysockets/baileys", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@whiskeysockets/baileys")>();
+  const makeWASocket = (config: FakeSocket["config"]) => {
+    const handlers = new Map<string, (payload: unknown) => void>();
+    const requestPairingCode = vi.fn(async () => "abcd1234");
+    sockets.push({ config, emit: (event, payload) => handlers.get(event)?.(payload), requestPairingCode });
+    return {
+      ev: { on: (event: string, handler: (payload: unknown) => void) => handlers.set(event, handler) },
+      end: () => undefined,
+      requestPairingCode,
+      user: { id: "919800000000:3@s.whatsapp.net" },
+    };
+  };
+  return {
+    ...actual,
+    default: makeWASocket,
+    makeWASocket,
+    fetchLatestBaileysVersion: async () => ({ version: [2, 3000, 0], isLatest: true }),
+  };
+});
 
 describe("decideReconnect", () => {
   it("stops with exit code 2 when logged out", () => {
@@ -59,5 +95,96 @@ describe("isLinked", () => {
     expect(isLinked({})).toBe(false);
     expect(isLinked({ me: { id: "919800000000@s.whatsapp.net", name: "~" } })).toBe(false);
     expect(isLinked({ me: { id: "919800000000:5@s.whatsapp.net" }, account: {} })).toBe(true);
+  });
+});
+
+describe("startWhatsApp", () => {
+  let link: WhatsAppLink | undefined;
+  afterEach(() => {
+    link?.close();
+    link = undefined;
+    sockets.length = 0;
+  });
+
+  async function start(pairPhone: string | null) {
+    const dir = await mkdtemp(join(tmpdir(), "bridge-wa-"));
+    const lines: string[] = [];
+    const printed: string[] = [];
+    const onFatal = vi.fn();
+    const pairingCodeFile = join(dir, "pairing-code.txt");
+    link = await startWhatsApp({
+      authDir: join(dir, "auth_info"),
+      pairingCodeFile,
+      pairPhoneParam: "/govagent/bridge-phone",
+      readPairPhone: async () => pairPhone,
+      onUpsert: () => undefined,
+      onPhoneNumberShare: () => undefined,
+      onFatal,
+      log: createLog((l) => lines.push(l)),
+      print: (text) => printed.push(text),
+      baileysLogLevel: "warn",
+    });
+    return { link, lines, printed, onFatal, pairingCodeFile };
+  }
+  const socket = (index: number) => sockets[index] as FakeSocket;
+  /** What WhatsApp's pair-success does to the credentials. */
+  const markLinked = (creds: Partial<AuthenticationCreds>) =>
+    Object.assign(creds, { me: { id: "919800000000:3@s.whatsapp.net" }, account: {} });
+  const close = (status: number) => ({ connection: "close", lastDisconnect: { error: { output: { statusCode: status } } } });
+
+  it("hands Baileys a logger that writes through the bridge log and leaves the message node out", async () => {
+    const { lines } = await start(null);
+    const node = { tag: "message", attrs: { from: "123456789012345@lid", notify: "Some Business" }, content: [] };
+    socket(0).config.logger.error({ error: new Error("Bad MAC"), node }, "error in handling message");
+    expect(lines.at(-1)).toBe('ERROR baileys: error in handling message {"error":"Error","message":"Bad MAC"}');
+    expect(lines.join("\n")).not.toMatch(/123456789012345|Some Business/);
+  });
+
+  it("links by pairing code, reconnects at once on the 515 restart, and is connected without a second code", async () => {
+    const { link, lines, printed, pairingCodeFile } = await start("919800000000");
+    expect(lines).toEqual(["WARN NOT LINKED: requesting a pairing code for the phone ending …0000"]);
+    expect(socket(0).config.qrTimeout).toBe(60_000);
+
+    socket(0).emit("connection.update", { qr: "ref-1" });
+    socket(0).emit("connection.update", { qr: "ref-2" });
+    await vi.waitFor(async () => expect(await readFile(pairingCodeFile, "utf8")).toContain("PAIRING CODE: ABCD-1234"));
+    expect(socket(0).requestPairingCode.mock.calls).toEqual([["919800000000"]]);
+    expect(printed).toEqual(["PAIRING CODE: ABCD-1234 (WhatsApp > Linked devices > Link with phone number)"]);
+    expect(await readFile(pairingCodeFile, "utf8")).not.toContain("919800000000");
+
+    markLinked(socket(0).config.auth.creds);
+    socket(0).emit("connection.update", close(DisconnectReason.restartRequired));
+    expect(lines.at(-1)).toBe('WARN WhatsApp connection closed; reconnecting {"status":515,"inMs":0}');
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    expect(socket(1).config.qrTimeout).toBeUndefined();
+    expect(link.isConnected()).toBe(false);
+
+    socket(1).emit("connection.update", { connection: "open" });
+    expect(link.isConnected()).toBe(true);
+    expect(lines.at(-1)).toBe('INFO WhatsApp connected {"me":"…0000@s.whatsapp.net"}');
+    await vi.waitFor(async () => expect(await stat(pairingCodeFile).catch(() => null)).toBeNull());
+    expect(socket(1).requestPairingCode).not.toHaveBeenCalled();
+    expect(lines.filter((l) => l.includes("NOT LINKED"))).toHaveLength(1);
+  });
+
+  it("shows a QR when no pairing phone is stored", async () => {
+    const { lines, printed } = await start(null);
+    expect(lines[0]).toMatch(/^WARN NOT LINKED and no phone in SSM \/govagent\/bridge-phone: showing a QR/);
+    socket(0).emit("connection.update", { qr: "2@abc,def,ghi" });
+    expect(socket(0).requestPairingCode).not.toHaveBeenCalled();
+    expect(printed).toHaveLength(1);
+    expect(printed[0]).toMatch(/[▄█▀]/);
+  });
+
+  it("stops for the operator, without reconnecting, when the phone logged the device out", async () => {
+    const { link, lines, onFatal } = await start(null);
+    markLinked(socket(0).config.auth.creds);
+    socket(0).emit("connection.update", { connection: "open" });
+    socket(0).emit("connection.update", close(DisconnectReason.loggedOut));
+    expect(onFatal.mock.calls).toEqual([[2]]);
+    expect(lines.at(-1)).toBe('ERROR LOGGED OUT: link the device again {"status":401}');
+    expect(link.isConnected()).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sockets).toHaveLength(1);
   });
 });

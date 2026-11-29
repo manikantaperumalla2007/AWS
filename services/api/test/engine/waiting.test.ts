@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MINUTE, World, sup } from "./harness.js";
+import { MINUTE, SECOND, World, sup } from "./harness.js";
+
+const CAPTCHA_PROMPT = "The website wants you to type the text in this image. What does it say?";
 
 let w: World;
 let jobId: string;
@@ -72,7 +74,7 @@ describe("CAPTCHA (code-handled)", () => {
     await w.instinctSays("", "jobs/J1/captcha.png");
     await w.instinctSays("NEED_INPUT[CAPTCHA]: can't read this captcha");
     const msg = await w.lastAssistant();
-    expect(msg.text).toBe("The website wants you to type the text in this image. What does it say?");
+    expect(msg.text).toBe(CAPTCHA_PROMPT);
     expect(msg.attachments).toEqual(["jobs/J1/captcha.png"]);
     expect((await w.job(jobId)).pending).toMatchObject({ type: "CAPTCHA" });
     expect((await w.job(jobId)).pending?.needsImage).toBeUndefined();
@@ -103,7 +105,7 @@ describe("CAPTCHA (code-handled)", () => {
     job = await w.job(jobId);
     expect(job.pending?.needsImage).toBeUndefined();
     const msg = await w.lastAssistant();
-    expect(msg.text).toBe("The website wants you to type the text in this image. What does it say?");
+    expect(msg.text).toBe(CAPTCHA_PROMPT);
     expect(msg.attachments).toEqual(["jobs/J1/captcha.png"]);
     expect(job.screenshots).toEqual(["jobs/J1/old.png", "jobs/J1/captcha.png"]);
   });
@@ -111,6 +113,78 @@ describe("CAPTCHA (code-handled)", () => {
   it("image and captcha request in one message (caption)", async () => {
     await w.instinctSays("NEED_INPUT[CAPTCHA]: please read this", "jobs/J1/cap.png");
     expect((await w.lastAssistant()).attachments).toEqual(["jobs/J1/cap.png"]);
+    expect((await w.job(jobId)).pending?.needsImage).toBeUndefined();
+  });
+
+  it("a user message is not taken as the captcha answer while its picture hasn't been shown; the prompt shows when the image arrives", async () => {
+    await w.instinctSays("NEED_INPUT[CAPTCHA]: I couldn't read the captcha. Screenshot attached.");
+    expect((await w.job(jobId)).pending).toMatchObject({ type: "CAPTCHA", needsImage: true });
+    const sent = w.outbound.sent.length;
+
+    await w.userSays("any update?");
+    expect(w.outbound.sent).toHaveLength(sent);
+    expect((await w.lastAssistant()).text).toBe("Still working on it, I'll update you shortly.");
+    expect((await w.job(jobId)).pending).toMatchObject({ type: "CAPTCHA", needsImage: true });
+
+    await w.instinctSays("", "jobs/J1/captcha.png");
+    expect((await w.lastAssistant()).text).toBe(CAPTCHA_PROMPT);
+    w.secrets.push("x7Kp2");
+    await w.userSays("x7Kp2");
+    expect(w.outbound.last()).toMatchObject({ kind: "CAPTCHA", text: "Captcha text: x7Kp2" });
+  });
+
+  it("a captcha question with no image is shown by the sweeper after 45 s; an image that comes later is shown again", async () => {
+    await w.instinctSays("NEED_INPUT[CAPTCHA]: I cannot read the captcha");
+    const shown = (await w.assistantTexts()).length;
+    const askedAt = (await w.job(jobId)).pending!.askedAt;
+    w.clock.advance(30 * SECOND);
+    await w.sweep();
+    expect(await w.assistantTexts()).toHaveLength(shown);
+
+    w.clock.advance(16 * SECOND);
+    await w.sweep();
+    let msg = await w.lastAssistant();
+    expect(msg.text).toBe(CAPTCHA_PROMPT);
+    expect(msg.attachments).toEqual([]);
+    let job = await w.job(jobId);
+    expect(job.pending?.needsImage).toBeUndefined();
+    expect(job.pending!.askedAt > askedAt).toBe(true);
+    expect((await w.event(jobId, "PROMPTED")).meta).toMatchObject({ type: "CAPTCHA" });
+
+    await w.instinctSays("", `jobs/${jobId}/captcha.png`);
+    msg = await w.lastAssistant();
+    expect(msg.text).toBe(CAPTCHA_PROMPT);
+    expect(msg.attachments).toEqual([`jobs/${jobId}/captcha.png`]);
+
+    // The user's 15 minutes run from the prompt they got, not from Instinct's question.
+    w.clock.advance(14 * MINUTE + 30 * SECOND);
+    await w.sweep();
+    job = await w.job(jobId);
+    expect(job.status).toBe("WAITING_USER");
+  });
+
+  it("a second captcha question doesn't reuse the image the user already answered", async () => {
+    await w.instinctSays("NEED_INPUT[CAPTCHA]: please read this");
+    await w.instinctSays("", `jobs/${jobId}/captcha1.png`);
+    expect((await w.lastAssistant()).attachments).toEqual([`jobs/${jobId}/captcha1.png`]);
+    await w.userSays("abcd1");
+    expect(w.outbound.last()).toMatchObject({ kind: "CAPTCHA" });
+
+    w.clock.advance(30 * SECOND);
+    await w.instinctSays("NEED_INPUT[CAPTCHA]: that was wrong, here is a new one");
+    expect((await w.job(jobId)).pending).toMatchObject({ type: "CAPTCHA", needsImage: true });
+    const shown = (await w.assistantTexts()).length;
+    await w.instinctSays("", `jobs/${jobId}/captcha2.png`);
+    expect(await w.assistantTexts()).toHaveLength(shown + 1);
+    expect((await w.lastAssistant()).attachments).toEqual([`jobs/${jobId}/captcha2.png`]);
+  });
+
+  it("a fresh captcha sent with its question while the last prompt is open is shown once, with the new image", async () => {
+    await w.instinctSays("NEED_INPUT[CAPTCHA]: read this", `jobs/${jobId}/c1.png`);
+    const shown = (await w.assistantTexts()).length;
+    await w.instinctSays("NEED_INPUT[CAPTCHA]: it refreshed, read this one", `jobs/${jobId}/c2.png`);
+    expect(await w.assistantTexts()).toHaveLength(shown + 1);
+    expect((await w.lastAssistant()).attachments).toEqual([`jobs/${jobId}/c2.png`]);
     expect((await w.job(jobId)).pending?.needsImage).toBeUndefined();
   });
 });
@@ -149,11 +223,29 @@ describe("CONSENT (code-handled)", () => {
     expect((await w.event(jobId, "FORWARDED")).meta).toMatchObject({ type: "CONSENT", agreed: false });
   });
 
+  it("an ID number typed along with the consent answer is hidden in the job log", async () => {
+    w.secrets.push("2345 6789 0123");
+    await w.instinctSays(`NEED_INPUT[CONSENT]: ${CONSENT}`);
+    await w.userSays("yes ok, my aadhaar is 2345 6789 0123 and mobile 9876543210");
+    expect(w.outbound.last()).toMatchObject({ kind: "CONSENT", text: "The user agrees. Continue." });
+    expect((await w.event(jobId, "USER_REPLY")).text).toBe("yes ok, my aadhaar is [ID hidden] and mobile {{mobile}}");
+  });
+
   it("long consent text is truncated to 500 characters in the quote", async () => {
     await w.instinctSays(`NEED_INPUT[CONSENT]: ${"a".repeat(800)}`);
     const text = (await w.lastAssistant()).text;
     expect(text).toContain(`"${"a".repeat(499)}…"`);
     expect(text).not.toContain("a".repeat(500));
+  });
+
+  it("website wording such as 'router' or braces doesn't turn the consent question into 'checking something'", async () => {
+    w.codeOnly.push("Wi-Fi router");
+    await w.instinctSays("NEED_INPUT[CONSENT]: I agree the Wi-Fi router {model X} stays the property of BSNL");
+    expect((await w.lastAssistant()).text).toBe(
+      'Before submitting, the website asks you to agree to this: "I agree the Wi-Fi router (model X) stays the property of BSNL". Okay to go ahead?',
+    );
+    expect(await w.kinds(jobId)).not.toContain("LEAK_BLOCKED");
+    expect((await w.job(jobId)).pending?.type).toBe("CONSENT");
   });
 });
 
@@ -188,6 +280,17 @@ describe("PAYMENT (code-handled)", () => {
     expect((await w.lastAssistant()).text).toBe(
       "Everything's filled in. The last step is the payment, which you'll need to do on the website yourself. Reference: APP777001.",
     );
+  });
+
+  it("a payment link the leak check blocks still hands the payment over, without the link", async () => {
+    await w.instinctSays("PAYMENT_READY: Pay Rs 100 at https://pay.example.gov.in/router/pay?id=1 Reference: APP99001");
+    expect((await w.lastAssistant()).text).toBe(
+      "Everything's filled in. The last step is the payment, which you'll need to do on the website yourself.",
+    );
+    const job = await w.job(jobId);
+    expect(job.status).toBe("DONE");
+    expect(job.result).toMatchObject({ paymentHandoff: true, link: "https://pay.example.gov.in/router/pay?id=1" });
+    expect((await w.event(jobId, "LEAK_BLOCKED")).meta["matches"]).toEqual(["router"]);
   });
 
   it("amount and link without a reference drop the Reference sentence", async () => {

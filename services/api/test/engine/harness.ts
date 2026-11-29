@@ -81,6 +81,11 @@ export class FakeLlm implements LlmClient {
     return JSON.parse(req.messages[0]!.text) as Record<string, unknown>;
   }
 
+  /** The chat lines of a planner or extractor request, as the LLM got them. */
+  conversation(i = -1): string[] {
+    return (this.input(i)["conversation"] as Array<{ text: string }>).map((m) => m.text);
+  }
+
   /** Everything the LLM was ever shown. */
   allText(): string {
     return this.requests.map((r) => [r.system, ...r.messages.map((m) => m.text)].join("\n")).join("\n");
@@ -155,6 +160,11 @@ export const PROFILE_B = {
   consumer_number: "170098765432",
 };
 
+/** Ends a job without a stop (payment handoff), so the lock is released at once. */
+export const PAYMENT_READY = "PAYMENT_READY: Pay Rs 100 at https://pay.example.gov.in/p/1 Reference: APP99001";
+
+const DEFAULT_REQUEST = "My electricity bill is wrong, please file a complaint";
+
 export const DONE_JSON = '{"result":"Complaint registered","reference_id":"CMP-2026-7781","page_url":"https://example.gov.in/c","screenshots":["form","confirmation"],"notes":""}';
 
 export class World {
@@ -208,11 +218,21 @@ export class World {
     return conversationId;
   }
 
-  /** What the api Lambda does (save the message), then the process Lambda. */
-  async userSays(text: string, conversationId = this.conversationId): Promise<string> {
+  /** What the api Lambda does with a user message: save it. Returns its sort key. */
+  async saveUserMessage(text: string, conversationId = this.conversationId): Promise<string> {
     const sk = newSortKey(this.clock.now());
     await this.store.putMessage({ conversationId, sk, role: "user", text, attachments: [], jobId: null });
-    await handleUserMessage(this.deps, { conversationId, messageSk: sk });
+    return sk;
+  }
+
+  /** The process Lambda for a saved message (async invokes can arrive twice, or out of order). */
+  async processMessage(messageSk: string, conversationId = this.conversationId): Promise<void> {
+    await handleUserMessage(this.deps, { conversationId, messageSk });
+  }
+
+  async userSays(text: string, conversationId = this.conversationId): Promise<string> {
+    const sk = await this.saveUserMessage(text, conversationId);
+    await this.processMessage(sk, conversationId);
     return sk;
   }
 
@@ -246,12 +266,24 @@ export class World {
   }
 
   /** Plans and starts a job from a ready plan; returns its id. */
-  async startJob(conversationId = this.conversationId, text = "My electricity bill is wrong, please file a complaint"): Promise<string> {
-    this.llm.reply(readyPlan());
+  async startJob(conversationId = this.conversationId, text = DEFAULT_REQUEST): Promise<string> {
+    return this.startJobWithPlan({}, text, conversationId);
+  }
+
+  /** startJob with changes to the ready plan (another task_type, flow, free_text...). */
+  async startJobWithPlan(plan: Record<string, unknown>, text = DEFAULT_REQUEST, conversationId = this.conversationId): Promise<string> {
+    this.llm.reply(readyPlan(plan));
     await this.userSays(text, conversationId);
     const jobId = (await this.store.getConversation(conversationId))?.activeJobId;
     if (!jobId) throw new Error("no job was created");
     return jobId;
+  }
+
+  /** DONE, then its two screenshots: the supervisor runs when the second arrives. */
+  async doneWithScreenshots(jobId: string, done = DONE_JSON): Promise<void> {
+    await this.instinctSays(`DONE: ${done}`);
+    await this.instinctSays("", `jobs/${jobId}/form.png`);
+    await this.instinctSays("", `jobs/${jobId}/confirmation.png`);
   }
 
   /** A second user with their own conversation and request (its values join the privacy checks). */

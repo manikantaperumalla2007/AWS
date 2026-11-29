@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { VAULT_ONLY_FIELDS, VAULT_PHRASE } from "../src/constants.js";
 import { fillPlaceholders, listPlaceholders, neutralizePlaceholders } from "../src/placeholders.js";
-import { isVaultOnlyField, normalizeFieldName, vaultFieldFor } from "../src/vault.js";
 
 const profile = { full_name: "Asha Verma", mobile: "9800000000", consumer_number: "1234567890", empty: "  " };
 
@@ -70,35 +69,5 @@ describe("neutralizePlaceholders", () => {
       expect(out).not.toMatch(/\{\{|\}\}/);
       expect(fillPlaceholders(out, profile).filled).toEqual([]);
     }
-  });
-});
-
-describe("vault-only field detection", () => {
-  it.each([
-    ["aadhaar", "aadhaar"],
-    ["Aadhar No", "aadhaar"],
-    ["aadhaar-number", "aadhaar"],
-    ["UID", "aadhaar"],
-    ["pan", "pan"],
-    ["PAN_NUMBER", "pan"],
-    ["passport_no", "passport"],
-    ["voter id", "voter_id"],
-    ["EPIC number", "voter_id"],
-    ["driving license", "driving_licence"],
-    ["DL", "driving_licence"],
-  ])("%s -> %s", (name, field) => {
-    expect(vaultFieldFor(name)).toBe(field);
-  });
-
-  it.each(["full_name", "mobile", "company", "pancake", "panchayat", "address", "consumer_number"])(
-    "%s is not vault-only",
-    (name) => {
-      expect(isVaultOnlyField(name)).toBe(false);
-    },
-  );
-
-  it("normalizes field names", () => {
-    expect(normalizeFieldName("  Consumer Number ")).toBe("consumer_number");
-    expect(normalizeFieldName("pin-code")).toBe("pin_code");
   });
 });

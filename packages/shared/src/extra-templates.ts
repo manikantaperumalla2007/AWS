@@ -17,7 +17,7 @@ export const EXTRA_TEMPLATE_KEYS = [
 ] as const;
 export type ExtraTemplateKey = (typeof EXTRA_TEMPLATE_KEYS)[number];
 
-export const EXTRA_TEMPLATES_EN: Record<ExtraTemplateKey, string> = {
+const EXTRA_TEMPLATES_EN: Record<ExtraTemplateKey, string> = {
   queued: "Got it. I'm finishing another request first, then I'll start on yours.",
   need_details: "To do this I need a few details: {fields}. Can you send them?",
   stuck: "I'm stuck going back and forth with the website. Should I keep trying, or stop here?",
@@ -29,7 +29,7 @@ export const EXTRA_TEMPLATES_EN: Record<ExtraTemplateKey, string> = {
   final_failed: "I couldn't finish this on the website. Message me when you want me to try again.",
 };
 
-export const EXTRA_TEMPLATES_HINGLISH: Record<ExtraTemplateKey, string> = {
+const EXTRA_TEMPLATES_HINGLISH: Record<ExtraTemplateKey, string> = {
   queued: "Samajh gaya. Pehle ek aur kaam khatam kar raha hoon, phir aapka shuru karunga.",
   need_details: "Iske liye kuch details chahiye: {fields}. Bhej doge?",
   stuck: "Website pe baar baar atak raha hoon. Aage try karun ya yahin rok dun?",
@@ -67,24 +67,34 @@ export function joinLabels(labels: string[], language: Language | null | undefin
 }
 
 // ---------------------------------------------------------------------------
-// Section 5.5: consent answers. Agreement needs a yes-word and no no-word.
+// Section 5.5: consent answers (keyword check).
 // ---------------------------------------------------------------------------
 
 // Word boundaries that also work for Devanagari (\b only knows ASCII word characters).
 const B = "(?<![\\p{L}\\p{M}\\p{N}])";
 const E = "(?![\\p{L}\\p{M}\\p{N}])";
 const YES = new RegExp(
-  `${B}(yes|yeah|yep|y|haan|han|haa|ha|ji|haanji|ok|okay|okk|agree|agreed|sure|go ahead|proceed|theek|thik|chalega|kar do|kardo|continue|हाँ|हां|हा|जी|ठीक|ठीक है|बिल्कुल|सहमत)${E}|👍|✅|👌`,
+  `${B}(?:yes|yeah|yep|haan|han|haa|ha|ji|haanji|ok|okay|okk|agree|agreed|accept|accepted|sure|go ahead|proceed|theek|thik|chalega|kar do|kardo|continue|हाँ|हां|हा|जी|ठीक|बिल्कुल|सहमत)${E}|👍|✅|👌`,
   "iu",
 );
+// Refusals, "not yet" and "why". English negations in every spelling a phone
+// produces: don't, don’t (curly apostrophe), dont, cannot.
 const NO = new RegExp(
-  `${B}(no|not|never|refuse|nope|nah|nahi|nahin|nai|mat|don'?t|do not|disagree|cancel|stop|ruko|mana|reject|नहीं|नही|मत|ना|असहमत|रुको)${E}|👎|❌`,
+  `${B}(?:no|not|cannot|never|refuse|nope|nah|nahi|nahin|nhi|nai|mat|why|kyu|kyun|kyon|\\p{L}+n['’]t|(?:do|does|did|ca|wo|is|are|was|should|would|could)nt|disagree|cancel|stop|wait|hold on|later|baad|ruk|ruko|rukiye|rukna|mana|reject|नहीं|नही|मत|ना|असहमत|रुक|रुको|रुकिए|रुकिये)${E}|👎|❌`,
   "iu",
 );
+// "y" is a yes only as the whole reply; inside a sentence it is usually "why".
+const BARE_Y = /^\s*y\s*[.!]*\s*$/i;
+// A sentence ending in "?" asks something ("should I agree?"): its words are not an answer.
+const QUESTION = /[^.!?।\n]*[?？]/g;
 
-/** Agreement needs a yes-word and no no-word; anything unclear counts as "no" (safer). */
+/**
+ * Agreement needs a yes-word outside a question and no no-word anywhere;
+ * anything unclear counts as "no" (safer).
+ */
 export function isConsentAgreement(text: string): boolean {
-  return YES.test(text) && !NO.test(text);
+  if (NO.test(text)) return false;
+  return BARE_Y.test(text) || YES.test(text.replace(QUESTION, " "));
 }
 
 // ---------------------------------------------------------------------------
@@ -98,8 +108,10 @@ export interface PaymentDetails {
 }
 
 export function extractPaymentDetails(text: string): PaymentDetails {
-  const amount = /(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(text)?.[1];
-  const link = /https?:\/\/[^\s<>"')\]]+/i.exec(text)?.[0]?.replace(/[.,;:]+$/, "");
+  // "Rs" must start a word ("24 hours 30 minutes" is not Rs 30); the number must not end in a comma.
+  const amount = /(?:(?<!\p{L})(?:rs\.?|inr)|₹)\s*(\d+(?:,\d+)*(?:\.\d{1,2})?)/iu.exec(text)?.[1];
+  // Trailing punctuation and WhatsApp bold markers are not part of the link.
+  const link = /https?:\/\/[^\s<>"')\]]+/i.exec(text)?.[0]?.replace(/[.,;:*]+$/, "");
   // The reference must contain a digit, so "Application submitted" doesn't yield "submitted".
   const ref = /\b(?:ref(?:erence)?|application|txn|transaction|order)(?:\s*(?:no\.?|number|id))?\s*[:#\-]?\s*((?=[A-Za-z0-9\/\-]*\d)[A-Za-z0-9][A-Za-z0-9\/\-]{3,})/i.exec(
     text,

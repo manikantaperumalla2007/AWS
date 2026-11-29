@@ -46,7 +46,7 @@ export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> 
 export const systemClock: Clock = { now: () => Date.now(), sleep: abortableSleep };
 
 /** Keeps sends at least minGapMs apart. Failed attempts count too: they may still have reached WhatsApp. */
-export interface Pacer {
+interface Pacer {
   wait(signal?: AbortSignal): Promise<void>;
   markSent(): void;
 }
@@ -65,7 +65,7 @@ export function createPacer(minGapMs: number, clock: Clock): Pacer {
   };
 }
 
-export type ParsedOutbound = { ok: true; message: OutboundMessage } | { ok: false; problems: string[] };
+type ParsedOutbound = { ok: true; message: OutboundMessage } | { ok: false; problems: string[] };
 
 /** Validates an SQS body. Problems name fields and issue codes only, never the values. */
 export function parseOutbound(body: string): ParsedOutbound {
@@ -83,9 +83,9 @@ export function parseOutbound(body: string): ParsedOutbound {
   return { ok: true, message: result.data };
 }
 
-export type NotReadyReason = "whatsapp_disconnected" | "instinct_jid_not_set";
+type NotReadyReason = "whatsapp_disconnected" | "instinct_jid_not_set";
 
-export function notReadyReason(wa: TextSender, instinctJid: string | null): NotReadyReason | null {
+function notReadyReason(wa: TextSender, instinctJid: string | null): NotReadyReason | null {
   if (!wa.isConnected()) return "whatsapp_disconnected";
   if (!instinctJid) return "instinct_jid_not_set";
   return null;
@@ -100,13 +100,14 @@ export interface OutboundDeps {
   onSent: (jobId: string) => void;
   log: Log;
   clock: Clock;
-  /** Pause while WhatsApp is down or the JID is unknown (default 2 s). */
-  idleWaitMs?: number;
-  /** Pause after an unexpected SQS error (default 5 s). */
-  errorWaitMs?: number;
 }
 
-export type OutboundOutcome = "not_ready" | "empty" | "invalid" | "sent" | "send_failed";
+/** Pause between checks while WhatsApp is down or the Instinct JID is unknown. */
+const IDLE_WAIT_MS = 2000;
+/** Pause after an unexpected SQS error. */
+const ERROR_WAIT_MS = 5000;
+
+type OutboundOutcome = "not_ready" | "empty" | "invalid" | "sent" | "send_failed";
 
 /** One receive -> validate -> send -> delete cycle. */
 export async function processNextOutbound(deps: OutboundDeps, signal?: AbortSignal): Promise<OutboundOutcome> {
@@ -176,7 +177,7 @@ export async function runOutboundLoop(deps: OutboundDeps, signal: AbortSignal): 
       paused = reason;
     }
     if (reason) {
-      await clock.sleep(deps.idleWaitMs ?? 2000, signal);
+      await clock.sleep(IDLE_WAIT_MS, signal);
       continue;
     }
     try {
@@ -184,7 +185,7 @@ export async function runOutboundLoop(deps: OutboundDeps, signal: AbortSignal): 
     } catch (err) {
       if (signal.aborted) break;
       log.error("outbound queue error", errInfo(err));
-      await clock.sleep(deps.errorWaitMs ?? 5000, signal);
+      await clock.sleep(ERROR_WAIT_MS, signal);
     }
   }
 }

@@ -6,10 +6,11 @@
 import type { WAMessage } from "@whiskeysockets/baileys";
 import { ulid } from "ulid";
 import { createAwsAdapters } from "./aws.js";
+import { quietConsole } from "./baileys-log.js";
 import { createInstinctJidWatcher, loadConfig } from "./config.js";
 import { createInboundHandler } from "./inbound.js";
 import { loadLastJob } from "./last-job.js";
-import { createLog, errInfo } from "./log.js";
+import { crashInfo, createLog, errInfo } from "./log.js";
 import { abortableSleep, createPacer, runOutboundLoop, systemClock } from "./outbound.js";
 import { runSelftest } from "./selftest.js";
 import { startWhatsApp, type WhatsAppLink } from "./whatsapp.js";
@@ -19,6 +20,12 @@ const SHUTDOWN_WAIT_MS = 10_000;
 
 const print = (text: string) => process.stdout.write(`${text}\n`);
 
+// Node's own crash report prints the whole error object, and Baileys' errors can carry a WhatsApp node.
+const crash = (err: unknown) => {
+  print(`FATAL ${JSON.stringify(crashInfo(err))}`);
+  process.exit(1);
+};
+
 async function main(argv: string[]): Promise<void> {
   if (argv.includes("--selftest")) {
     runSelftest(print);
@@ -26,6 +33,7 @@ async function main(argv: string[]): Promise<void> {
   }
 
   const log = createLog();
+  quietConsole(log);
   const { config, missing, warnings } = loadConfig(process.env);
   for (const warning of warnings) log.warn(warning);
   if (missing.length > 0) {
@@ -83,6 +91,7 @@ async function main(argv: string[]): Promise<void> {
   process.on("SIGINT", () => void stop(0));
   // Baileys sometimes rejects promises nobody awaits; log them instead of crashing the link.
   process.on("unhandledRejection", (reason) => log.error("unhandled rejection", errInfo(reason)));
+  process.on("uncaughtException", crash);
 
   wa = await startWhatsApp({
     authDir: config.authDir,
@@ -112,7 +121,4 @@ async function main(argv: string[]): Promise<void> {
   );
 }
 
-main(process.argv.slice(2)).catch((err: unknown) => {
-  print(`FATAL ${JSON.stringify(errInfo(err))}`);
-  process.exit(1);
-});
+main(process.argv.slice(2)).catch(crash);

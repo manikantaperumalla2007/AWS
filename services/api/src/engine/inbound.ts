@@ -206,12 +206,13 @@ function codeAskOf(event: ParsedEvent): CodeAsk | null {
 }
 
 async function onEvent(deps: EngineDeps, ctx: Ctx, jobId: string, event: ParsedEvent, waMessageId: string): Promise<void> {
-  // Codes are code-handled whatever label Instinct used: never sent to the LLM.
   const codeAsk = codeAskOf(event);
   const logged = await logEvent(deps, jobId, "instinct", event.kind, ctx.mask(event.raw), eventMeta(event, waMessageId, ctx, codeAsk));
   // Re-read for each event: an earlier event in the same message may have changed or ended the job.
   const job = await deps.store.getJob(jobId);
   if (!job || !isActive(job.status)) return;
+  // NEED_INPUT[OTP] / [CAPTCHA], or the same request under another label: never sent to the LLM.
+  if (codeAsk) return askOtpOrCaptcha(deps, ctx, job, codeAsk, event.text);
 
   switch (event.kind) {
     case "STATUS": {
@@ -230,19 +231,15 @@ async function onEvent(deps: EngineDeps, ctx: Ctx, jobId: string, event: ParsedE
     case "DONE":
       return onDone(deps, job, event.done, event.text, logged);
     case "FAILED":
-      return runSupervisor(deps, jobId, logged);
     case "UNTAGGED":
-      return codeAsk ? askInstinctsCode(deps, ctx, job, codeAsk, event.text) : runSupervisor(deps, jobId, logged);
+      return runSupervisor(deps, jobId, logged);
     case "NEED_INPUT":
       break;
   }
 
   switch (event.needType) {
-    case "OTP":
-    case "CAPTCHA":
-      return askInstinctsCode(deps, ctx, job, event.needType, event.text);
     case "CONSENT":
-      return askForCode(deps, ctx, jobId, "CONSENT", renderUserTemplate("consent", ctx.language, { text: consentQuote(event.text) }));
+      return openPrompt(deps, ctx, jobId, "CONSENT", renderUserTemplate("consent", ctx.language, { text: consentQuote(event.text) }));
     case "PAYMENT":
       return paymentHandoff(deps, ctx, job, event.text);
     case "CONFIRM_SUBMIT": {
@@ -251,7 +248,6 @@ async function onEvent(deps: EngineDeps, ctx: Ctx, jobId: string, event: ParsedE
       return runSupervisor(deps, jobId, logged);
     }
     case "HELP": {
-      if (codeAsk) return askInstinctsCode(deps, ctx, job, codeAsk, event.text);
       const helps = await deps.store.incrementCounter(jobId, "helpCount", isoNow(deps));
       if (helps >= LIMITS.maxHelpPerJob) {
         // Code-enforced limit (Section 5.3): stop without asking the LLM. Count it as the
@@ -269,42 +265,39 @@ async function onEvent(deps: EngineDeps, ctx: Ctx, jobId: string, event: ParsedE
     }
     case "INFO":
     case "CHOICE":
-      return codeAsk ? askInstinctsCode(deps, ctx, job, codeAsk, event.text) : runSupervisor(deps, jobId, logged);
+      return runSupervisor(deps, jobId, logged);
   }
 }
 
 /** Parsed fields for the job log, with echoed profile values masked. */
 function eventMeta(event: ParsedEvent, waMessageId: string, ctx: Ctx, codeAsk: CodeAsk | null): Record<string, unknown> {
+  // A code request under another label is hidden from the LLM, as NEED_INPUT[OTP] / [CAPTCHA] are by their type.
+  const ownLabel = event.kind === "NEED_INPUT" && event.needType === codeAsk;
+  const asCode = codeAsk && !ownLabel ? { handledAs: codeAsk, sensitive: true } : {};
   switch (event.kind) {
     case "NEED_INPUT":
-      return {
-        waMessageId,
-        needType: event.needType,
-        ...(codeAsk && codeAsk !== event.needType ? { handledAs: codeAsk } : {}),
-      };
+      return { waMessageId, needType: event.needType, ...asCode };
     case "FAILED":
       return { waMessageId, code: event.code, knownCode: event.knownCode, reason: ctx.mask(event.reason) };
     case "DONE":
       return { waMessageId, done: maskDeep(event.done, ctx.mask) };
-    case "UNTAGGED":
-      return { waMessageId, ...(codeAsk ? { handledAs: codeAsk } : {}) };
     default:
-      return { waMessageId };
+      return { waMessageId, ...asCode };
   }
 }
 
-/** NEED_INPUT[OTP] / [CAPTCHA] (or the same request under another label). */
-async function askInstinctsCode(deps: EngineDeps, ctx: Ctx, job: JobRecord, type: CodeAsk, text: string): Promise<void> {
+/** Asks the user for the OTP or captcha text Instinct wants. */
+async function askOtpOrCaptcha(deps: EngineDeps, ctx: Ctx, job: JobRecord, type: CodeAsk, text: string): Promise<void> {
   if (type === "OTP") {
     const stage = nextStageToSend({ kind: "NEED_INPUT", needType: "OTP" }, job.stagesSent);
     if (stage) await sendStage(deps, ctx, job.jobId, stage);
-    return askForCode(deps, ctx, job.jobId, "OTP", renderUserTemplate("otp", ctx.language, { last4: extractLast4(text) }));
+    return openPrompt(deps, ctx, job.jobId, "OTP", renderUserTemplate("otp", ctx.language, { last4: extractLast4(text) }));
   }
   const captcha = renderUserTemplate("captcha", ctx.language);
   const image = await newCaptchaImage(deps, job.jobId);
   return image
-    ? askForCode(deps, ctx, job.jobId, "CAPTCHA", captcha, [image])
-    : askForCode(deps, ctx, job.jobId, "CAPTCHA", captcha, [], true);
+    ? openPrompt(deps, ctx, job.jobId, "CAPTCHA", captcha, [image])
+    : openPrompt(deps, ctx, job.jobId, "CAPTCHA", captcha, [], true);
 }
 
 /**
@@ -312,7 +305,7 @@ async function askInstinctsCode(deps: EngineDeps, ctx: Ctx, job: JobRecord, type
  * as chatter). A captcha whose image hasn't arrived yet is shown when it does,
  * or by the sweeper without it.
  */
-async function askForCode(
+async function openPrompt(
   deps: EngineDeps,
   ctx: Ctx,
   jobId: string,
@@ -344,7 +337,7 @@ async function showCodePrompt(
   // wording (e.g. "router") must not turn the question into "checking something" while
   // the user's next message is taken as the answer.
   const saved = await sayToUser(deps, ctx, text, attachments, { trusted: type === "CONSENT" });
-  await logEvent(deps, jobId, "system", "PROMPTED", ctx.mask(saved.text), { type, messageSk: saved.sk, sensitive: true });
+  await logEvent(deps, jobId, "system", "PROMPTED", saved.text, { type, messageSk: saved.sk, sensitive: true });
 }
 
 /** Shows the pending captcha prompt with `image` (or without one) and restarts its wait. */
@@ -383,6 +376,8 @@ async function paymentHandoff(deps: EngineDeps, ctx: Ctx, job: JobRecord, text: 
   await endJob(deps, job, "DONE", {
     result: { ...(job.result ?? {}), paymentHandoff: true, ...details },
     toUser: paymentMessage(details, ctx.language),
+    // A link or reference the leak check trips over must not cost the user the handoff.
+    fallbackToUser: renderExtraTemplate("payment_no_details", ctx.language),
     attachments: job.screenshots,
   });
 }

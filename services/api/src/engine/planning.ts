@@ -21,14 +21,14 @@ import {
 import type { EngineDeps } from "../lib/ports.js";
 import { codeHistory, errorMessage, isoNow, makeCtx, type CodeHistory, type Ctx } from "./context.js";
 import { missingFields, needDetailsText, saveDetailsFromChat } from "./details.js";
-import { tryStartJob } from "./jobs.js";
+import { endJob, tryStartJob } from "./jobs.js";
 import { logEvent, sayToUser } from "./say.js";
 import { chatForLlm } from "./supervisor.js";
 
 const PLANNING_CHAT_MESSAGES = 20;
 /** Messages read before the planning window, to find the job that just ended there. */
 const EARLIER_MESSAGES = 5;
-/** Jobs (newest first) whose logs are read for OTP/captcha/consent prompts and replies. */
+/** How many of the newest jobs have their logs read for OTP/captcha/consent prompts and replies. */
 const MAX_JOBS_CHECKED = 3;
 const JOB_ID_TRIES = 5;
 /** Recent user lines used to detect the reply language. */
@@ -41,7 +41,10 @@ function userLanguage(chat: ChatLine[]): Language {
 export async function planAndStart(deps: EngineDeps, conversation: ConversationRecord, user: UserRecord): Promise<void> {
   const { store } = deps;
   const { conversationId } = conversation;
-  const chat = await planningChat(deps, conversation, makeCtx(conversationId, null, conversation.language, user.profile));
+  // Replies use the conversation's language so far, until the plan sets it from this request.
+  let ctx = makeCtx(conversationId, null, conversation.language, user.profile);
+  const chat = await planningChat(deps, conversation, ctx);
+  const language = userLanguage(chat.planner);
 
   let plan: PlanningOutput;
   let attempts: number;
@@ -50,22 +53,21 @@ export async function planAndStart(deps: EngineDeps, conversation: ConversationR
       conversation: chat.planner,
       sites: await store.listSites(),
       profile: user.profile,
-      languageHint: userLanguage(chat.planner),
+      languageHint: language,
     });
     const res = await callJson(await deps.llm(), { system: PLANNING_SYSTEM_PROMPT, input, schema: PlanningOutputSchema });
     // Light models label plain English as Hinglish: the user's own words decide the template language.
-    plan = { ...res.data, language: userLanguage(chat.planner) };
+    plan = { ...res.data, language };
     attempts = res.attempts;
   } catch (err) {
     deps.log.error("planning failed", { conversationId, message: errorMessage(err) });
-    const ctx = makeCtx(conversationId, null, conversation.language, user.profile);
-    await sayToUser(deps, ctx, renderExtraTemplate("error", conversation.language));
+    await sayToUser(deps, ctx, renderExtraTemplate("error", ctx.language));
     return;
   }
   deps.log.info("plan", { conversationId, status: plan.status, attempts });
 
   await store.setConversationLanguage(conversationId, plan.language, isoNow(deps));
-  const ctx = makeCtx(conversationId, null, plan.language, user.profile);
+  ctx = { ...ctx, language: plan.language };
   if (plan.status !== "ready") {
     await sayToUser(deps, ctx, plan.message_to_user);
     return;
@@ -84,13 +86,10 @@ export async function planAndStart(deps: EngineDeps, conversation: ConversationR
   const job = await createJob(deps, conversation, user.userId, plan);
   if (!(await store.claimConversation(conversationId, job.jobId, isoNow(deps)))) {
     // Another message started a job on this conversation first.
-    const now = isoNow(deps);
-    await store.updateJob(
-      job.jobId,
-      { status: "ABORTED", failure: { code: "SUPERSEDED", reason: "Another job claimed the conversation first" } },
-      now,
-      ["QUEUED"],
-    );
+    await endJob(deps, job, "ABORTED", {
+      failure: { code: "SUPERSEDED", reason: "Another job claimed the conversation first" },
+      startNext: false,
+    });
     await sayToUser(deps, ctx, renderUserTemplate("holding", plan.language));
     return;
   }

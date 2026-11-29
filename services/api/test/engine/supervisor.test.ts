@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LlmError, SUPERVISOR_SYSTEM_PROMPT } from "@govagent/shared";
+import { LlmError, SUPERVISOR_SYSTEM_PROMPT, type JobEventRecord, type LlmRequest } from "@govagent/shared";
 import { DONE_JSON, SECOND, World, readyPlan, sup } from "./harness.js";
 
 let w: World;
@@ -118,6 +118,48 @@ describe("code-enforced limits", () => {
     expect((await w.event(jobId, "SUPERVISOR")).meta).toMatchObject({ action: "reply_to_agent", forced: true });
     expect((await w.event(jobId, "LIMIT_FORCED")).meta).toMatchObject({ limit: "routerExchanges", value: 8 });
   });
+
+  it("the third HELP counts as the one retry, so the supervisor sees the FAILED it asks for as already retried", async () => {
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Try the site search." }), sup("reply_to_agent", { to_agent: "Try the menu." }));
+    await w.instinctSays("NEED_INPUT[HELP]: can't find the complaint form");
+    await w.instinctSays("NEED_INPUT[HELP]: still can't find it");
+    await w.instinctSays("NEED_INPUT[HELP]: stuck again");
+    expect(w.outbound.last()).toMatchObject({ kind: "REPLY", text: "Please stop and reply FAILED: UNKNOWN with what you tried." });
+    expect((await w.job(jobId)).counters.retryCount).toBe(1);
+
+    w.llm.reply(sup("final_to_user", { verified: false, to_user: "I couldn't find the complaint form on the website." }));
+    await w.instinctSays("FAILED: UNKNOWN tried search and menus");
+    expect(w.llm.input(-1)["counters"]).toMatchObject({ helpCount: 3, retryCount: 1 });
+  });
+
+  it("'keep trying' to the stuck question reaches Instinct, with 4 more exchanges before asking again", async () => {
+    for (let i = 1; i <= 8; i++) {
+      w.llm.reply(sup("reply_to_agent", { to_agent: `Answer ${i}` }));
+      await w.instinctSays(`NEED_INPUT[INFO]: question ${i}`);
+    }
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Answer 9" }));
+    await w.instinctSays("NEED_INPUT[INFO]: question 9");
+    expect((await w.event(jobId, "ASK_USER")).meta).toMatchObject({ forced: true });
+
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Keep going: choose the first option" }));
+    await w.userSays("Keep trying please");
+    expect(w.outbound.last()).toMatchObject({ kind: "REPLY", text: "Keep going: choose the first option" });
+    let job = await w.job(jobId);
+    expect(job.status).toBe("RUNNING");
+    expect(job.counters.routerExchanges).toBe(5);
+    expect((await w.event(jobId, "SUPERVISOR")).meta).toMatchObject({ action: "reply_to_agent", keepTrying: true });
+
+    for (let i = 10; i <= 12; i++) {
+      w.llm.reply(sup("reply_to_agent", { to_agent: `Answer ${i}` }));
+      await w.instinctSays(`NEED_INPUT[INFO]: question ${i}`);
+    }
+    expect(w.outbound.last()).toMatchObject({ kind: "REPLY", text: "Answer 12" });
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Answer 13" }));
+    await w.instinctSays("NEED_INPUT[INFO]: question 13");
+    job = await w.job(jobId);
+    expect(job.status).toBe("WAITING_USER");
+    expect((await w.lastAssistant()).text).toBe("I'm stuck going back and forth with the website. Should I keep trying, or stop here?");
+  });
 });
 
 describe("DONE, FAILED, abort", () => {
@@ -155,7 +197,7 @@ describe("DONE, FAILED, abort", () => {
     // "thanks" afterwards is planned on its own, not as the old task.
     w.llm.reply(readyPlan({ status: "clarify", message_to_user: "Glad to help! Anything else?" }));
     await w.userSays("thanks");
-    expect((w.llm.input(-1)["conversation"] as Array<{ text: string }>).map((m) => m.text)).toEqual(["thanks"]);
+    expect(w.llm.conversation()).toEqual(["thanks"]);
   });
 
   it("DONE with its screenshots already in: verified right away", async () => {
@@ -192,6 +234,38 @@ describe("DONE, FAILED, abort", () => {
     expect((await w.event(jobId, "FINAL_TO_USER")).text).toBe("The electricity website is down right now. Try again in an hour.");
   });
 
+  it("a FAILED final keeps the request in the planning context, so 'try again' re-plans it", async () => {
+    w.llm.reply(sup("final_to_user", { verified: false, to_user: "The electricity website is down right now. Try again in an hour." }));
+    await w.instinctSays("FAILED: SITE_DOWN Portal returns 503 after 3 retries");
+    expect((await w.store.getConversation(w.conversationId))!.contextStartSk).toBeNull();
+
+    w.llm.reply({ status: "clarify", message_to_user: "Shall I file the bill complaint again?", language: "en" });
+    await w.userSays("I'm ready now, please try again");
+    const convo = w.llm.conversation();
+    expect(convo[0]).toBe("My electricity bill is wrong, please file a complaint");
+    expect(convo.at(-1)).toBe("I'm ready now, please try again");
+  });
+
+  it("FAILED -> ask_user -> 'yes stop' -> final (not verified) ends FAILED with Instinct's code", async () => {
+    w.llm.reply(sup("ask_user", { to_user: "Your account on the website is locked. Should I stop here?" }));
+    await w.instinctSays("FAILED: ACCOUNT_LOCKED too many wrong attempts");
+    w.llm.reply(sup("final_to_user", { verified: false, to_user: "Okay, I've stopped. You can unlock the account on the website." }));
+    await w.userSays("yes stop");
+    const job = await w.job(jobId);
+    expect(job.status).toBe("FAILED");
+    expect(job.failure).toEqual({ code: "ACCOUNT_LOCKED", reason: "too many wrong attempts" });
+  });
+
+  it("a failure Instinct got past (a DONE came later) doesn't make the job FAILED", async () => {
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Please try once more." }));
+    await w.instinctSays("FAILED: SITE_DOWN 503");
+    w.llm.reply(sup("final_to_user", { verified: false, to_user: "It's filed, but I couldn't see the confirmation page." }));
+    await w.doneWithScreenshots(jobId);
+    const job = await w.job(jobId);
+    expect(job.status).toBe("DONE");
+    expect(job.failure).toBeNull();
+  });
+
   it("abort: stop message to Instinct, ABORTED, lock released once Instinct is quiet", async () => {
     w.llm.reply(sup("abort", { to_user: "I've stopped: the website is asking for things we shouldn't do." }));
     await w.instinctSays("The site wants me to install a browser extension, should I?");
@@ -211,6 +285,154 @@ describe("DONE, FAILED, abort", () => {
     await w.instinctSays("Page loaded");
     expect((await w.job(jobId)).status).toBe("RUNNING");
     expect((await w.event(jobId, "SUPERVISOR")).meta["action"]).toBe("none");
+  });
+});
+
+describe("messages to the user", () => {
+  it("{{field}} in the final message is filled for the user; the job log keeps the placeholder", async () => {
+    w.llm.reply(
+      sup("final_to_user", {
+        verified: true,
+        to_user: "Done! Complaint CMP-2026-7781 is filed for consumer number {{consumer_number}}. Screenshots attached for your records.",
+      }),
+    );
+    await w.doneWithScreenshots(jobId, DONE_JSON.replace('"notes":""', '"notes":"consumer 170012345678"'));
+    expect((await w.job(jobId)).status).toBe("DONE");
+    expect((await w.lastAssistant()).text).toBe(
+      "Done! Complaint CMP-2026-7781 is filed for consumer number 170012345678. Screenshots attached for your records.",
+    );
+    expect((await w.event(jobId, "FINAL_TO_USER")).text).toContain("consumer number {{consumer_number}}");
+    expect(await w.kinds(jobId)).not.toContain("LEAK_BLOCKED");
+  });
+
+  it("a final message the leak check blocks still gives the user the reference number", async () => {
+    w.llm.reply(sup("final_to_user", { verified: true, to_user: "Your router complaint is filed: CMP-2026-7781." }));
+    await w.doneWithScreenshots(jobId);
+    const final = await w.lastAssistant();
+    expect(final.text).toBe("It's done. Your reference number is CMP-2026-7781. Screenshots are attached for your records.");
+    expect(final.attachments).toEqual([`jobs/${jobId}/form.png`, `jobs/${jobId}/confirmation.png`]);
+    expect((await w.job(jobId)).status).toBe("DONE");
+    expect(await w.kinds(jobId)).toContain("LEAK_BLOCKED");
+  });
+
+  it("a blocked final message on a failure says it couldn't finish", async () => {
+    w.llm.reply(sup("final_to_user", { verified: false, to_user: "FAILED: the JSON said ACCOUNT_LOCKED." }));
+    await w.instinctSays("FAILED: ACCOUNT_LOCKED too many attempts");
+    expect((await w.lastAssistant()).text).toBe("I couldn't finish this on the website. Message me when you want me to try again.");
+    expect((await w.job(jobId)).failure).toEqual({ code: "ACCOUNT_LOCKED", reason: "too many attempts" });
+  });
+
+  it("a blocked abort message still tells the user the job stopped", async () => {
+    w.llm.reply(sup("abort", { to_user: "The router replied FAILED, so I stopped." }));
+    await w.instinctSays("The site wants me to install a browser extension, should I?");
+    expect((await w.job(jobId)).status).toBe("ABORTED");
+    expect((await w.lastAssistant()).text).toBe("I couldn't finish this on the website. Message me when you want me to try again.");
+    expect((await w.event(jobId, "ABORT")).text).toBe("I couldn't finish this on the website. Message me when you want me to try again.");
+    expect(await w.kinds(jobId)).toContain("LEAK_BLOCKED");
+  });
+
+  it("a question shows the user's own values; vault-only placeholders are dropped; the log keeps placeholders", async () => {
+    w.llm.reply(sup("ask_user", { to_user: "I'll use the Aadhaar {{aadhaar}} saved with the website. Is {{mobile}} still your number?" }));
+    await w.instinctSays("NEED_INPUT[INFO]: confirm the registered mobile");
+    expect((await w.lastAssistant()).text).toBe("I'll use the Aadhaar saved with the website. Is 9876543210 still your number?");
+    expect((await w.event(jobId, "ASK_USER")).text).toBe("I'll use the Aadhaar saved with the website. Is {{mobile}} still your number?");
+    expect((await w.job(jobId)).pending?.promptToUser).toBe("I'll use the Aadhaar saved with the website. Is {{mobile}} still your number?");
+  });
+});
+
+describe("decisions made while the job changed", () => {
+  it("a decision made while the job ended meanwhile is logged stale and not applied", async () => {
+    const complete = w.llm.complete.bind(w.llm);
+    w.llm.complete = async (req: LlmRequest) => {
+      const res = await complete(req);
+      await w.store.updateJob(jobId, { status: "FAILED" }, w.clock.now().toISOString()); // e.g. the sweeper timed it out
+      return res;
+    };
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Please continue." }));
+    const sent = w.outbound.sent.length;
+    await w.instinctSays("Still there? The session will expire soon.");
+    expect(w.outbound.sent).toHaveLength(sent);
+    expect((await w.event(jobId, "SUPERVISOR")).meta).toMatchObject({ action: "reply_to_agent", stale: true });
+    expect(await w.kinds(jobId)).not.toContain("REPLY_TO_AGENT");
+  });
+
+  it("two supervisors on one VERIFYING job: the slower decision is dropped", async () => {
+    await w.instinctSays('DONE: {"result":"ok","reference_id":"","page_url":"","screenshots":["confirmation"],"notes":""}');
+    w.clock.advance(61 * SECOND);
+    // While the sweeper's call is in flight, the screenshot arrives and inbound runs its own supervisor.
+    const complete = w.llm.complete.bind(w.llm);
+    let fired = false;
+    w.llm.complete = async (req: LlmRequest) => {
+      if (!fired) {
+        fired = true;
+        await w.instinctSays("", `jobs/${jobId}/confirmation.png`); // takes reply 1
+      }
+      return complete(req); // the sweeper's call takes reply 2
+    };
+    w.llm.reply(
+      sup("final_to_user", { verified: true, to_user: "It's filed. Screenshots attached for your records." }),
+      sup("reply_to_agent", { to_agent: "Please open the status page and get the reference number." }),
+    );
+    await w.sweep();
+    expect((await w.job(jobId)).status).toBe("DONE");
+    expect(w.outbound.sent.filter((m) => m.kind === "REPLY")).toHaveLength(0);
+    const decisions = (await w.events(jobId)).filter((e) => e.kind === "SUPERVISOR").map((e) => e.meta);
+    expect(decisions).toEqual([
+      expect.objectContaining({ action: "final_to_user" }),
+      expect.objectContaining({ action: "reply_to_agent", stale: true }),
+    ]);
+  });
+
+  it("a reply to an unrelated Instinct message keeps the user's question open; their answer reaches the supervisor", async () => {
+    w.llm.reply(sup("ask_user", { to_user: "Which category: billing or meter?" }));
+    await w.instinctSays("NEED_INPUT[CHOICE]: Category? billing / meter");
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Please wait, asking the user." }));
+    await w.instinctSays("Still there? The session will expire soon.");
+    let job = await w.job(jobId);
+    expect(job.status).toBe("WAITING_USER");
+    expect(job.pending).toMatchObject({ type: "ROUTER_QUESTION", promptToUser: "Which category: billing or meter?" });
+
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Choose billing." }));
+    await w.userSays("billing");
+    expect((w.llm.input(-1)["latest_event"] as { kind: string }).kind).toBe("USER_ANSWER");
+    expect(w.outbound.last()).toMatchObject({ kind: "REPLY", text: "Choose billing." });
+    job = await w.job(jobId);
+    expect(job.status).toBe("RUNNING");
+    expect(job.pending).toBeNull();
+  });
+});
+
+describe("an answer and a newer question", () => {
+  it("a reply acting on the user's earlier answer doesn't close a question asked since", async () => {
+    w.llm.reply(sup("ask_user", { to_user: "Which office, North or South?" }));
+    await w.instinctSays("NEED_INPUT[CHOICE]: Select office: 1) North 2) South");
+
+    // While the answer is being handled, Instinct asks something else and the user is asked about that too.
+    const put = w.store.putEvent.bind(w.store);
+    let interleaved = false;
+    w.store.putEvent = async (e: JobEventRecord) => {
+      if (!interleaved && e.kind === "USER_ANSWER") {
+        interleaved = true;
+        await w.instinctSays("NEED_INPUT[CHOICE]: Also, which category? billing / meter");
+      }
+      await put(e);
+    };
+    w.llm.reply(
+      sup("ask_user", { to_user: "And which category: billing or meter?" }),
+      sup("reply_to_agent", { to_agent: "Choose South." }),
+    );
+    await w.userSays("South");
+    expect(w.outbound.last()).toMatchObject({ kind: "REPLY", text: "Choose South." });
+    let job = await w.job(jobId);
+    expect(job.status).toBe("WAITING_USER");
+    expect(job.pending).toMatchObject({ type: "ROUTER_QUESTION", promptToUser: "And which category: billing or meter?" });
+
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Choose billing." }));
+    await w.userSays("billing");
+    expect(w.outbound.last()).toMatchObject({ kind: "REPLY", text: "Choose billing." });
+    job = await w.job(jobId);
+    expect(job.status).toBe("RUNNING");
+    expect(job.pending).toBeNull();
   });
 });
 

@@ -8,7 +8,7 @@ import { SSMClient } from "@aws-sdk/client-ssm";
 import { describe, expect, it, vi } from "vitest";
 import { readParameter, s3ScreenshotStore, sqsInboundQueue, sqsOutboundQueue } from "../src/aws.js";
 import { loadLastJob } from "../src/last-job.js";
-import { createLog, errInfo, mask } from "../src/log.js";
+import { crashInfo, createLog, errInfo, mask, scrub } from "../src/log.js";
 
 const URL_OUT = "https://sqs.ap-south-1.amazonaws.com/1/govagent-outbound.fifo";
 const URL_IN = "https://sqs.ap-south-1.amazonaws.com/1/govagent-inbound.fifo";
@@ -124,5 +124,41 @@ describe("log helpers", () => {
   it("mask shows the last 4 digits only", () => {
     expect(mask("919876543210@s.whatsapp.net")).toBe("…3210@s.whatsapp.net");
     expect(mask("919876543210")).toBe("…3210");
+  });
+
+  it("mask ignores the device suffix of a linked device's JID", () => {
+    expect(mask("919876543210:12@s.whatsapp.net")).toBe("…3210@s.whatsapp.net");
+    expect(mask("111222333444555:2@lid")).toBe("…4555@lid");
+  });
+
+  it("scrub hides JIDs and long numbers and leaves other text alone", () => {
+    expect(scrub("no session for 919876543210:3@s.whatsapp.net or 111222333444555@lid")).toBe("no session for [jid] or [jid]");
+    expect(scrub("group 120363000000000000@g.us, status@broadcast, 919876543210@c.us")).toBe("group [jid], [jid], [jid]");
+    expect(scrub("call +91 9876543210 now")).toBe("call +91 [number] now");
+    expect(scrub("Stream Errored (conflict), status 515 after 120000 ms")).toBe(
+      "Stream Errored (conflict), status 515 after 120000 ms",
+    );
+  });
+
+  it("errInfo hides JIDs and numbers that an error message names", () => {
+    expect(errInfo(new Error("not-acceptable: 919876543210@s.whatsapp.net"))).toEqual({
+      error: "Error",
+      message: "not-acceptable: [jid]",
+    });
+    expect(errInfo("rejected by 919876543210")).toEqual({ error: "rejected by [number]" });
+  });
+
+  it("crashInfo adds code locations and nothing the error object carries", () => {
+    const err = Object.assign(new Error("Unknown message type"), {
+      data: { tag: "message", attrs: { from: "111222333444555@lid", notify: "Some Business" } },
+    });
+    const info = crashInfo(err);
+    expect(info).toMatchObject({ error: "Error", message: "Unknown message type" });
+    const stack = info.stack as string[];
+    expect(stack.length).toBeGreaterThan(0);
+    expect(stack.length).toBeLessThanOrEqual(5);
+    expect(stack.every((frame) => frame.startsWith("at "))).toBe(true);
+    expect(JSON.stringify(info)).not.toMatch(/111222333444555|Some Business/);
+    expect(crashInfo("boom")).toEqual({ error: "boom", stack: [] });
   });
 });

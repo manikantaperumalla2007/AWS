@@ -41,7 +41,7 @@ export interface LlmClient {
 export class LlmError extends Error {
   constructor(
     message: string,
-    readonly details: { provider: LlmProvider; status?: number; retryable?: boolean } ,
+    readonly details: { provider: LlmProvider; status?: number; retryable?: boolean },
   ) {
     super(message);
     this.name = "LlmError";

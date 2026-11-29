@@ -15,7 +15,3 @@ export function newJobId(): string {
 export function newSortKey(at: Date = new Date()): string {
   return `${at.toISOString()}#${ulid(at.getTime())}`;
 }
-
-export function nowIso(): string {
-  return new Date().toISOString();
-}

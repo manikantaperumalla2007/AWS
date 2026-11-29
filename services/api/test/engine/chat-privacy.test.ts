@@ -1,15 +1,11 @@
-// Review fixes spec-9, sec-8, sec-5: user chat lines reach the planner, the
-// extractor and the supervisor only masked and redacted; the plan's goal and
-// free_text never carry ID numbers; the supervisor sees the plan masked.
+// What an LLM sees of the user's chat (planner, extractor, supervisor): saved
+// profile values as placeholders, ID numbers hidden. The plan's goal and
+// free_text never carry ID numbers, and the supervisor sees the plan masked.
 
 import { afterEach, describe, expect, it } from "vitest";
 import { PROFILE, MINUTE, World, readyPlan, sup } from "./harness.js";
 
 const AADHAAR = "2345 6789 0123";
-
-function conversationTexts(input: Record<string, unknown>): string {
-  return (input["conversation"] as Array<{ text: string }>).map((m) => m.text).join("\n");
-}
 
 let w: World;
 afterEach(async () => {
@@ -22,7 +18,7 @@ describe("planning and extractor input", () => {
     w.secrets.push(AADHAAR);
     w.llm.reply(readyPlan({ status: "clarify", message_to_user: "Which city is the connection in?" }));
     await w.userSays(`my mobile is 9876543210 and aadhaar ${AADHAAR}, my bill is wrong`);
-    expect(conversationTexts(w.llm.input(0))).toBe("my mobile is {{mobile}} and aadhaar [ID hidden], my bill is wrong");
+    expect(w.llm.conversation(0).join("\n")).toBe("my mobile is {{mobile}} and aadhaar [ID hidden], my bill is wrong");
   });
 
   it("the extractor still gets the missing value, but not the Aadhaar", async () => {
@@ -31,13 +27,13 @@ describe("planning and extractor input", () => {
     w.secrets.push(AADHAAR);
     w.llm.reply(readyPlan(), { values: { consumer_number: "170099988877" } });
     await w.userSays(`Bill is wrong. Consumer number 170099988877, aadhaar ${AADHAAR}`);
-    const extractor = conversationTexts(w.llm.input(1));
+    const extractor = w.llm.conversation(1).join("\n");
     expect(extractor).toContain("170099988877");
     expect(extractor).toContain("[ID hidden]");
     expect((await w.store.getUser(w.userId))!.profile["consumer_number"]).toBe("170099988877");
   });
 
-  it("an OTP sent after the job timed out never reaches the planner (sec-8 a)", async () => {
+  it("an OTP sent after the job timed out never reaches the planner", async () => {
     w = await World.create();
     w.secrets.push("482913");
     await w.startJob();
@@ -46,21 +42,20 @@ describe("planning and extractor input", () => {
     await w.sweep();
     w.llm.reply(readyPlan({ status: "clarify", message_to_user: "What would you like me to do?" }));
     await w.userSays("482913");
-    const planner = conversationTexts(w.llm.input(-1));
+    const planner = w.llm.conversation().join("\n");
     expect(planner).toContain("[code hidden]");
   });
 
   it("ID numbers the planner copied into goal / free_text never reach Instinct or the job log", async () => {
     w = await World.create();
     w.secrets.push(AADHAAR);
-    w.llm.reply(
-      readyPlan({
+    const jobId = await w.startJobWithPlan(
+      {
         goal: `File a complaint for Aadhaar ${AADHAAR}`,
         free_text: { complaint: `My Aadhaar is ${AADHAAR}. The October bill is too high.` },
-      }),
+      },
+      "My bill is wrong, please file a complaint",
     );
-    await w.userSays("My bill is wrong, please file a complaint");
-    const jobId = (await w.store.getConversation(w.conversationId))!.activeJobId!;
     expect((await w.job(jobId)).plan.free_text).toEqual({ complaint: "My Aadhaar is [ID hidden]. The October bill is too high." });
     expect(w.outbound.last().text).not.toContain(AADHAAR);
     expect(w.outbound.last().text).toContain("My Aadhaar is [ID hidden]. The October bill is too high.");
@@ -68,7 +63,7 @@ describe("planning and extractor input", () => {
 });
 
 describe("supervisor input", () => {
-  it("an Aadhaar typed while the job runs is hidden in the job log and from the supervisor (sec-8 b)", async () => {
+  it("an Aadhaar typed while the job runs is hidden in the job log and from the supervisor", async () => {
     w = await World.create();
     w.secrets.push(AADHAAR);
     const jobId = await w.startJob();
@@ -79,10 +74,12 @@ describe("supervisor input", () => {
     expect(JSON.stringify(w.llm.input(-1)["chat_last_10"])).toContain("btw my aadhaar is [ID hidden] if needed");
   });
 
-  it("profile values the planner wrote into free_text reach the supervisor as placeholders (sec-5)", async () => {
+  it("profile values the planner wrote into free_text reach the supervisor as placeholders", async () => {
     w = await World.create();
-    w.llm.reply(readyPlan({ free_text: { complaint: "Consumer 170012345678 (Asha Verma) says the October bill is too high." } }));
-    await w.userSays("My consumer number is 170012345678 and my October bill is too high");
+    await w.startJobWithPlan(
+      { free_text: { complaint: "Consumer 170012345678 (Asha Verma) says the October bill is too high." } },
+      "My consumer number is 170012345678 and my October bill is too high",
+    );
     w.llm.reply(sup("none"));
     await w.instinctSays("NEED_INPUT[INFO]: which month?");
     const plan = w.llm.input(-1)["plan"] as { free_text: Record<string, string> };

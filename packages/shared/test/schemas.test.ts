@@ -160,6 +160,12 @@ describe("API body schemas", () => {
     expect(CreateUserBodySchema.safeParse({ profile: { note: "x".repeat(501) } }).success).toBe(false);
   });
 
+  it("rejects a grouped Aadhaar or a PAN as a value, under any field name", () => {
+    expect(CreateUserBodySchema.safeParse({ profile: { notes: "2345 6789 0124" } }).success).toBe(false);
+    expect(UpdateProfileBodySchema.safeParse({ profile: { ref: "ABCDE1234F" } }).success).toBe(false);
+    expect(CreateUserBodySchema.safeParse({ profile: { consumer_number: "234567890124" } }).success).toBe(true);
+  });
+
   it("splits a profile patch into fields to set and to remove", () => {
     const b = UpdateProfileBodySchema.parse({ profile: { City: "Pune", pincode: null, email: "" } });
     expect(b.profile).toEqual({ set: { city: "Pune" }, remove: ["pincode", "email"] });

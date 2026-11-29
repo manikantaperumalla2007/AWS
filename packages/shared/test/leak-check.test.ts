@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FAILURE_CODES } from "../src/constants.js";
+import { EXTRA_TEMPLATE_KEYS, renderExtraTemplate } from "../src/extra-templates.js";
 import { checkLeak } from "../src/leak-check.js";
+import { USER_TEMPLATE_KEYS, renderUserTemplate } from "../src/templates.js";
 
 describe("checkLeak: blocks internals", () => {
   it.each([
@@ -50,5 +52,27 @@ describe("checkLeak: allows normal text", () => {
     "Screenshots attached for your records.",
   ])("allows %j", (text) => {
     expect(checkLeak(text)).toEqual({ blocked: false, matches: [] });
+  });
+});
+
+// Every assistant message goes through the leak check, the fixed ones too: a
+// template that tripped it would always be replaced by "checking something".
+describe("checkLeak: allows every fixed message", () => {
+  const vars = {
+    last4: "4821",
+    text: "I declare the details are true",
+    amount: "1,250.50",
+    link: "https://pay.example.gov.in/x?id=9",
+    ref: "APP2026/123",
+    fields: "consumer number and mobile",
+  };
+
+  it.each(["en", "hinglish"] as const)("in %s", (language) => {
+    for (const key of USER_TEMPLATE_KEYS) {
+      expect(checkLeak(renderUserTemplate(key, language, vars)), key).toEqual({ blocked: false, matches: [] });
+    }
+    for (const key of EXTRA_TEMPLATE_KEYS) {
+      expect(checkLeak(renderExtraTemplate(key, language, vars)), key).toEqual({ blocked: false, matches: [] });
+    }
   });
 });

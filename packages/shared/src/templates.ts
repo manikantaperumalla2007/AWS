@@ -98,7 +98,7 @@ export function extractLast4(text: string): string | undefined {
 const STAGE_PATTERNS: Array<[Stage, RegExp]> = [
   ["submitting", /\bsubmit(?:s|ting|ted)?\b/i],
   ["filling", /\b(?:fill(?:s|ing|ed)?|forms?|enter(?:s|ing|ed)?)\b/i],
-  ["logging_in", /\b(?:log(?:ging)?[\s-]?in|login|sign(?:ing)?[\s-]?in)\b/i],
+  ["logging_in", /\b(?:log(?:ging)?|sign(?:ing)?)[\s-]?in(?:to)?\b/i],
 ];
 
 /** Order used to avoid going "backwards" (e.g. "Logging in" after "Filling"). */

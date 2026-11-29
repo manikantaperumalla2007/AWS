@@ -30,8 +30,8 @@ const { Duration, RemovalPolicy } = cdk;
 
 // ---------------------------------------------------------------- config
 
-export const ROUTER_PROVIDERS = ["gemini", "bedrock"] as const;
-export type RouterProvider = (typeof ROUTER_PROVIDERS)[number];
+const ROUTER_PROVIDERS = ["gemini", "bedrock"] as const;
+type RouterProvider = (typeof ROUTER_PROVIDERS)[number];
 
 /** Deploy-time settings, from cdk.json context (override with `-c key=value`). */
 export interface GovAgentConfig {
@@ -41,6 +41,8 @@ export interface GovAgentConfig {
   routerThinkingLevel: string;
   /** Same-provider model tried when routerModelId is overloaded; empty = none. */
   routerFallbackModelId: string;
+  /** Gemini thinking level for routerFallbackModelId; empty = the model's default. */
+  routerFallbackThinkingLevel: string;
   /** WhatsApp JID of Instinct, read by the bridge from SSM. */
   instinctJid: string;
   createBridge: boolean;
@@ -69,6 +71,7 @@ export function configFromContext(scope: Construct): GovAgentConfig {
     routerModelId: read("routerModelId", true),
     routerThinkingLevel: read("routerThinkingLevel", false),
     routerFallbackModelId: read("routerFallbackModelId", false),
+    routerFallbackThinkingLevel: read("routerFallbackThinkingLevel", false),
     instinctJid: read("instinctJid", true),
     createBridge: createBridge === "true",
     bridgeInstanceType: read("bridgeInstanceType", true),
@@ -78,9 +81,9 @@ export function configFromContext(scope: Construct): GovAgentConfig {
 // ---------------------------------------------------------------- constants
 
 // process and inbound can make two LLM calls in one run (planning + extractor, or a
-// supervisor call per Instinct event). With the Gemini client's limits (25 s per request,
-// one retry after up to 10 s, callJson's second try on invalid JSON) one call takes at
-// most about 2 minutes, so 240 s lets both finish, or the engine's own error handling
+// supervisor call per Instinct event). The LLM client bounds every call (time budget:
+// packages/shared/src/llm/index.ts); with a fallback model set, two calls take about
+// 2 minutes at worst, so 240 s lets them finish, or the engine's own error handling
 // run, instead of Lambda killing the run mid-step. The sweeper stays at 90 s: a run that
 // is cut short is redone by the next one a minute later.
 const FUNCTION_TIMEOUT_SECONDS = { api: 10, process: 240, inbound: 240, sweeper: 90 } as const;
@@ -105,7 +108,7 @@ const INBOUND_VISIBILITY_SECONDS = FUNCTION_TIMEOUT_SECONDS.inbound * 2;
  * parameters only. These actions keep the SSM agent, Session Manager and Run Command
  * (deploy-bridge.sh, bridge-logs.sh) working; none of them reads parameter values.
  */
-export const BRIDGE_SSM_AGENT_ACTIONS = [
+const BRIDGE_SSM_AGENT_ACTIONS = [
   "ssm:DescribeAssociation",
   "ssm:GetDeployablePatchSnapshotForInstance",
   "ssm:GetDocument",
@@ -131,6 +134,18 @@ export const BRIDGE_SSM_AGENT_ACTIONS = [
   "ec2messages:SendReply",
 ] as const;
 
+/**
+ * The only DynamoDB requests DynamoStore makes (services/api/src/lib/store-dynamo.ts):
+ * nothing deletes, batches or describes, so no Lambda is allowed to.
+ */
+const DB = {
+  get: "dynamodb:GetItem",
+  put: "dynamodb:PutItem",
+  update: "dynamodb:UpdateItem",
+  query: "dynamodb:Query",
+  scan: "dynamodb:Scan",
+} as const;
+
 /** Section 6 routes; all go to the api Lambda. */
 const API_ROUTES: ReadonlyArray<readonly [apigwv2.HttpMethod, string]> = [
   [apigwv2.HttpMethod.POST, "/users"],
@@ -154,7 +169,6 @@ const BUNDLING: nodejs.BundlingOptions = {
   mainFields: ["module", "main"],
   banner: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
   bundleAwsSDK: true,
-  forceDockerBundling: false,
 };
 
 const FIFO_QUEUE: Pick<sqs.QueueProps, "fifo" | "contentBasedDeduplication" | "encryption" | "enforceSSL"> = {
@@ -246,6 +260,9 @@ export class GovAgentStack extends cdk.Stack {
       [ENV.ROUTER_MODEL_ID]: config.routerModelId,
       ...(config.routerThinkingLevel ? { [ENV.ROUTER_THINKING_LEVEL]: config.routerThinkingLevel } : {}),
       ...(config.routerFallbackModelId ? { [ENV.ROUTER_FALLBACK_MODEL_ID]: config.routerFallbackModelId } : {}),
+      ...(config.routerFallbackThinkingLevel
+        ? { [ENV.ROUTER_FALLBACK_THINKING_LEVEL]: config.routerFallbackThinkingLevel }
+        : {}),
       [ENV.GEMINI_API_KEY_PARAM]: SSM_PARAMS.geminiApiKey,
       NODE_OPTIONS: "--enable-source-maps",
     };
@@ -257,11 +274,13 @@ export class GovAgentStack extends cdk.Stack {
     const sweeperFn = this.nodeFunction("sweeper", commonEnv, { retryAttempts: 0 });
     const apiFn = this.nodeFunction("api", { ...commonEnv, [ENV.PROCESS_FUNCTION_NAME]: processFn.functionName });
 
-    // IAM: the engine Lambdas (process, inbound, sweeper) share the job tables, outbound queue and router LLM.
+    // IAM: tables and the outbound queue are granted request by request, only what the code
+    // sends. The engine Lambdas (process, inbound, sweeper) share the job tables, outbound
+    // queue and router LLM.
     const routerLlm = [
       this.ssmGetParameter(SSM_PARAMS.geminiApiKey),
       new iam.PolicyStatement({
-        actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+        actions: ["bedrock:InvokeModel"], // all the Converse API needs
         resources: [
           this.formatArn({ service: "bedrock", region: "*", resource: "inference-profile", resourceName: "*" }),
           this.formatArn({ service: "bedrock", region: "*", account: "", resource: "foundation-model", resourceName: "*" }),
@@ -269,16 +288,22 @@ export class GovAgentStack extends cdk.Stack {
       }),
     ];
     for (const fn of [processFn, inboundFn, sweeperFn]) {
-      for (const table of [users, conversations, messages, jobs, jobEvents]) table.grantReadWriteData(fn);
-      outbound.grantSendMessages(fn);
+      users.grant(fn, DB.get, DB.update);
+      conversations.grant(fn, DB.get, DB.update);
+      messages.grant(fn, DB.get, DB.put, DB.query);
+      jobs.grant(fn, DB.get, DB.put, DB.update, DB.query);
+      jobEvents.grant(fn, DB.put, DB.query);
+      outbound.grant(fn, "sqs:SendMessage");
       for (const statement of routerLlm) fn.addToRolePolicy(statement);
     }
-    sites.grantReadData(processFn);
-    sites.grantReadWriteData(inboundFn); // IMPROVISED notes are appended to the site
-    sites.grantReadData(sweeperFn);
+    sites.grant(processFn, DB.scan); // planning reads the whole registry
+    sites.grant(inboundFn, DB.update); // IMPROVISED notes are appended to the site
 
-    for (const table of [users, conversations, messages]) table.grantReadWriteData(apiFn);
-    for (const table of [jobs, jobEvents]) table.grantReadData(apiFn);
+    users.grant(apiFn, DB.get, DB.put, DB.update);
+    conversations.grant(apiFn, DB.get, DB.put, DB.update);
+    messages.grant(apiFn, DB.put, DB.query);
+    jobs.grant(apiFn, DB.get);
+    jobEvents.grant(apiFn, DB.query);
     processFn.grantInvoke(apiFn);
     apiFn.addToRolePolicy(this.ssmGetParameter(SSM_PARAMS.apiKey));
     // Presigned screenshot URLs are signed with the api role, so it needs read access to them.
@@ -385,10 +410,12 @@ export class GovAgentStack extends cdk.Stack {
     });
   }
 
-  private ssmGetParameter(parameterName: string): iam.PolicyStatement {
+  private ssmGetParameter(...parameterNames: string[]): iam.PolicyStatement {
     return new iam.PolicyStatement({
       actions: ["ssm:GetParameter"],
-      resources: [this.formatArn({ service: "ssm", resource: "parameter", resourceName: parameterName.replace(/^\//, "") })],
+      resources: parameterNames.map((name) =>
+        this.formatArn({ service: "ssm", resource: "parameter", resourceName: name.replace(/^\//, "") }),
+      ),
     });
   }
 
@@ -422,12 +449,7 @@ export class GovAgentStack extends cdk.Stack {
     allow(["s3:PutObject"], [bucket.arnForObjects("jobs/*")]);
     allow(["s3:GetObject"], [bucket.arnForObjects("bridge/*")]);
     // Only the two plain parameters the bridge reads; never the SecureStrings under /govagent/.
-    allow(
-      ["ssm:GetParameter"],
-      [SSM_PARAMS.instinctJid, SSM_PARAMS.bridgePhone].map((name) =>
-        this.formatArn({ service: "ssm", resource: "parameter", resourceName: name.replace(/^\//, "") }),
-      ),
-    );
+    role.addToPolicy(this.ssmGetParameter(SSM_PARAMS.instinctJid, SSM_PARAMS.bridgePhone));
 
     const userData = ec2.UserData.forLinux();
     userData.addCommands(...BRIDGE_USER_DATA);

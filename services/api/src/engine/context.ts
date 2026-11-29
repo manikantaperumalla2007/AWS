@@ -14,7 +14,7 @@ import {
 import type { EngineDeps } from "../lib/ports.js";
 import { profileMasker, type Masker } from "./mask.js";
 
-/** Job id for Instinct messages that arrive while no job holds the lock. */
+/** Job id under which Instinct messages that belong to no known job are logged (without their text). */
 export const UNASSIGNED_JOB_ID = "UNASSIGNED";
 
 export const NON_TERMINAL_STATUSES: readonly JobStatus[] = ["QUEUED", ...ACTIVE_JOB_STATUSES];
@@ -84,7 +84,7 @@ export function safeUserText(ctx: Ctx, text: string, codes: boolean): string {
 }
 
 /** User text this close to an OTP/captcha prompt or forward (before or after) may hold the code. */
-export const CODE_WINDOW_MS = 20 * 60_000;
+const CODE_WINDOW_MS = 20 * 60_000;
 
 const CODE_TYPES: readonly string[] = ["OTP", "CAPTCHA"];
 

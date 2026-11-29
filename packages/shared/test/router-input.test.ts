@@ -50,6 +50,12 @@ describe("buildPlanningInput", () => {
     expect(parsed.registry[0]).toMatchObject({ id: "elec_x", required_fields: ["full_name", "mobile"] });
     expect(parsed.conversation).toEqual([{ role: "user", text: "my bill is wrong" }]);
   });
+
+  it("adds user_language to the planning input when given", () => {
+    const input = JSON.parse(buildPlanningInput({ conversation: [], sites: [], profile: {}, languageHint: "en" }));
+    expect(input.user_language).toBe("en");
+    expect(JSON.parse(buildPlanningInput({ conversation: [], sites: [], profile: {} }))).not.toHaveProperty("user_language");
+  });
 });
 
 describe("buildSupervisorInput", () => {

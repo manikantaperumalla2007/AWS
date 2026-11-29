@@ -6,8 +6,10 @@ import { InboundMessageSchema, screenshotKey } from "@govagent/shared";
 import makeWASocket, { useMultiFileAuthState } from "@whiskeysockets/baileys";
 import { ulid } from "ulid";
 import { createAwsAdapters } from "./aws.js";
+import { createBaileysLogger } from "./baileys-log.js";
 import { CONFIG_DEFAULTS, loadConfig, parseInstinctJid } from "./config.js";
-import { buildInboundMessage, classifyIncoming, extractContent, MAX_MESSAGE_AGE_MS } from "./inbound.js";
+import { buildInboundMessage, classifyIncoming, extractContent } from "./inbound.js";
+import { createLog } from "./log.js";
 import { parseOutbound } from "./outbound.js";
 import { formatPairingCode } from "./whatsapp.js";
 
@@ -36,7 +38,7 @@ export function runSelftest(print: (line: string) => void): void {
     messageTimestamp: Math.floor(now / 1000),
     message: { imageMessage: { caption: "STATUS: selftest", mimetype: "image/png" } },
   };
-  const decision = classifyIncoming(sample, { instinctJid, lidToPn: new Map(), nowMs: now, maxAgeMs: MAX_MESSAGE_AGE_MS });
+  const decision = classifyIncoming(sample, { instinctJid, lidToPn: new Map(), nowMs: now });
   check(decision.accept, "classify a message from Instinct");
   const content = extractContent(sample.message);
   check(content.image?.mimeType === "image/png" && content.text === "STATUS: selftest", "extract text and image");
@@ -53,5 +55,12 @@ export function runSelftest(print: (line: string) => void): void {
       .ok,
     "OutboundMessage parsing",
   );
+
+  const lines: string[] = [];
+  createBaileysLogger(createLog((line) => lines.push(line)), config.baileysLogLevel).error(
+    { node: { attrs: { from: instinctJid, notify: "Selftest Name" } } },
+    "selftest",
+  );
+  check(lines.length === 1 && lines[0] === "ERROR baileys: selftest", "Baileys log lines carry no message node");
   print("selftest ok");
 }

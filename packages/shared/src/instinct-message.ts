@@ -21,9 +21,9 @@ function clean(text: string, oneLine = true): string {
   return oneLine ? t.replace(/\s*\n+\s*/g, " ") : t;
 }
 
-export function formatRegion(region: TaskPlan["region"]): string {
+function formatRegion(region: TaskPlan["region"]): string {
   return [region.city, region.district, region.state]
-    .map((s) => clean(s ?? ""))
+    .map((s) => clean(s))
     .filter(Boolean)
     .join(", ");
 }

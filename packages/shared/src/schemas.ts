@@ -58,7 +58,7 @@ const fieldNameList = () =>
 // Router planning output (Appendix A)
 // ---------------------------------------------------------------------------
 
-export const PlanRegionSchema = z
+const PlanRegionSchema = z
   .object({ state: looseStr(), district: looseStr(), city: looseStr() })
   .nullish()
   .transform((v) => v ?? { state: "", district: "", city: "" });
@@ -129,12 +129,9 @@ export type PlanningOutput = z.output<typeof PlanningOutputSchema>;
 // Supervisor output (Appendix C)
 // ---------------------------------------------------------------------------
 
-export const SUPERVISOR_ACTIONS = ["reply_to_agent", "ask_user", "final_to_user", "abort", "none"] as const;
-export type SupervisorAction = (typeof SUPERVISOR_ACTIONS)[number];
-
 export const SupervisorOutputSchema = z
   .object({
-    action: ciEnum(SUPERVISOR_ACTIONS),
+    action: ciEnum(["reply_to_agent", "ask_user", "final_to_user", "abort", "none"]),
     to_agent: looseStr(),
     to_user: looseStr(),
     verified: z
@@ -167,7 +164,6 @@ export const DoneResultSchema = z.looseObject({
     .transform((v) => (v ?? []).map(String)),
   notes: looseText(),
 });
-export type DoneResult = z.output<typeof DoneResultSchema>;
 
 // ---------------------------------------------------------------------------
 // Profiles and API bodies (Section 6)
@@ -175,7 +171,7 @@ export type DoneResult = z.output<typeof DoneResultSchema>;
 
 export const PROFILE_FIELD_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 export const PROFILE_VALUE_MAX = 500;
-export const MESSAGE_TEXT_MAX = 4000;
+const MESSAGE_TEXT_MAX = 4000;
 
 function checkFieldName(raw: string, ctx: z.RefinementCtx): string | null {
   const name = normalizeFieldName(raw);
@@ -211,7 +207,7 @@ function checkFieldValue(raw: string, value: string, ctx: z.RefinementCtx): bool
 }
 
 /** Profile for POST /users: names normalized, vault-only names rejected. */
-export const ProfileSchema = z
+const ProfileSchema = z
   .record(z.string(), z.string().trim().max(PROFILE_VALUE_MAX))
   .transform((profile, ctx) => {
     const out: Record<string, string> = {};
@@ -223,7 +219,7 @@ export const ProfileSchema = z
   });
 
 /** Profile patch for PUT /users/{userId}/profile: null or "" removes a field. */
-export const ProfilePatchSchema = z
+const ProfilePatchSchema = z
   .record(z.string(), z.string().trim().max(PROFILE_VALUE_MAX).nullable())
   .refine((p) => Object.keys(p).length > 0, { message: "profile must have at least one field" })
   .transform((patch, ctx) => {
@@ -243,11 +239,6 @@ export const UpdateProfileBodySchema = z.object({ profile: ProfilePatchSchema })
 export const CreateConversationBodySchema = z.object({ userId: z.uuid() });
 export const PostMessageBodySchema = z.object({ text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX) });
 export const ListMessagesQuerySchema = z.object({ after: z.string().max(200).optional() });
-
-export type CreateUserBody = z.output<typeof CreateUserBodySchema>;
-export type UpdateProfileBody = z.output<typeof UpdateProfileBodySchema>;
-export type CreateConversationBody = z.output<typeof CreateConversationBodySchema>;
-export type PostMessageBody = z.output<typeof PostMessageBodySchema>;
 
 // ---------------------------------------------------------------------------
 // Site registry (Section 4, Appendix A) - validated when seeding.

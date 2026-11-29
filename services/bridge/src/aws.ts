@@ -11,7 +11,7 @@ import type { InboundQueue, ScreenshotStore } from "./inbound.js";
 import type { OutboundQueue } from "./outbound.js";
 
 /** Long-poll settings for govagent-outbound.fifo (one message at a time, no bulk sends). */
-export const OUTBOUND_RECEIVE = { MaxNumberOfMessages: 1, WaitTimeSeconds: 20, VisibilityTimeout: 60 } as const;
+const OUTBOUND_RECEIVE = { MaxNumberOfMessages: 1, WaitTimeSeconds: 20, VisibilityTimeout: 60 } as const;
 
 export function sqsOutboundQueue(sqs: SQSClient, queueUrl: string): OutboundQueue {
   return {
