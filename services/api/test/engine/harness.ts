@@ -146,6 +146,15 @@ export function sup(action: string, fields: Record<string, unknown> = {}): Recor
   return { action, to_agent: "", to_user: "", verified: false, reason: `test: ${action}`, ...fields };
 }
 
+/** A second user, for two-user tests; every value differs from PROFILE. */
+export const PROFILE_B = {
+  full_name: "Ravi Kumar",
+  mobile: "9123456780",
+  email: "ravi.kumar@example.com",
+  address: "House 12, Green Park",
+  consumer_number: "170098765432",
+};
+
 export const DONE_JSON = '{"result":"Complaint registered","reference_id":"CMP-2026-7781","page_url":"https://example.gov.in/c","screenshots":["form","confirmation"],"notes":""}';
 
 export class World {
@@ -207,17 +216,29 @@ export class World {
     return sk;
   }
 
-  async instinctSays(text: string, image?: string): Promise<void> {
+  /** Every Instinct message handled, in order (for redelivery tests). */
+  readonly inbound: InboundMessage[] = [];
+
+  /** An Instinct message through the inbound Lambda; receivedAt defaults to now (the WhatsApp timestamp). */
+  async instinctSays(text: string, image?: string, opts: { receivedAt?: string } = {}): Promise<void> {
     this.wa += 1;
     const msg: InboundMessage = {
       v: 1,
       waMessageId: `wamid.${this.wa}`,
       from: "instinct@s.whatsapp.net",
-      receivedAt: this.clock.now().toISOString(),
+      receivedAt: opts.receivedAt ?? this.clock.now().toISOString(),
       text,
       image: image ? { s3Key: image, mimeType: "image/png" } : null,
     };
+    this.inbound.push(msg);
     await handleInstinctMessage(this.deps, msg);
+  }
+
+  /** SQS delivers an earlier message again (at-least-once). */
+  async redeliver(i = -1): Promise<void> {
+    const msg = this.inbound.at(i);
+    if (!msg) throw new Error(`no inbound message ${i}`);
+    await handleInstinctMessage(this.deps, structuredClone(msg));
   }
 
   async sweep(): Promise<void> {
@@ -231,6 +252,14 @@ export class World {
     const jobId = (await this.store.getConversation(conversationId))?.activeJobId;
     if (!jobId) throw new Error("no job was created");
     return jobId;
+  }
+
+  /** A second user with their own conversation and request (its values join the privacy checks). */
+  async startJobForNewUser(profile: Record<string, string> = PROFILE_B): Promise<{ conversationId: string; jobId: string }> {
+    this.secrets.push(...Object.values(profile));
+    const conversationId = await this.addConversation(await this.addUser(profile));
+    const jobId = await this.startJob(conversationId, "My bill is wrong, please file a complaint");
+    return { conversationId, jobId };
   }
 
   async job(jobId: string): Promise<JobRecord> {

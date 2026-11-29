@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LlmError, SUPERVISOR_SYSTEM_PROMPT } from "@govagent/shared";
-import { DONE_JSON, World, readyPlan, sup } from "./harness.js";
+import { DONE_JSON, SECOND, World, readyPlan, sup } from "./harness.js";
 
 let w: World;
 let jobId: string;
@@ -192,15 +192,18 @@ describe("DONE, FAILED, abort", () => {
     expect((await w.event(jobId, "FINAL_TO_USER")).text).toBe("The electricity website is down right now. Try again in an hour.");
   });
 
-  it("abort: stop message to Instinct, ABORTED, lock released", async () => {
+  it("abort: stop message to Instinct, ABORTED, lock released once Instinct is quiet", async () => {
     w.llm.reply(sup("abort", { to_user: "I've stopped: the website is asking for things we shouldn't do." }));
     await w.instinctSays("The site wants me to install a browser extension, should I?");
     const job = await w.job(jobId);
     expect(job.status).toBe("ABORTED");
     expect(w.outbound.last()).toMatchObject({ kind: "STOP", text: "Please stop this job." });
-    expect(await w.store.getLockHolder()).toBeNull();
     expect((await w.store.getConversation(w.conversationId))!.activeJobId).toBeNull();
-    expect(await w.kinds(jobId)).toEqual(expect.arrayContaining(["STOP_SENT", "ABORT", "LOCK_RELEASED"]));
+    expect(await w.kinds(jobId)).toEqual(expect.arrayContaining(["STOP_SENT", "ABORT"]));
+    // After a stop the lock drains (Instinct may still answer it); the sweeper frees it after a quiet minute.
+    w.clock.advance(61 * SECOND);
+    await w.sweep();
+    expect(await w.store.getLockHolder()).toBeNull();
   });
 
   it("none: just logged", async () => {
@@ -219,7 +222,8 @@ describe("leak check and failures", () => {
     const ev = await w.event(jobId, "LEAK_BLOCKED");
     expect(ev.from).toBe("system");
     expect(ev.meta["original"]).toBe("Instinct says NEED_INPUT about {{mobile}}");
-    expect(ev.meta["matches"]).toEqual(expect.arrayContaining(["{ or }", "NEED_INPUT", "Instinct"]));
+    // {{mobile}} is filled before the check (the user may see their own number), so no brace match.
+    expect(ev.meta["matches"]).toEqual(expect.arrayContaining(["NEED_INPUT", "Instinct"]));
     expect((await w.event(jobId, "ASK_USER")).text).toBe("Give me a moment, checking something...");
     expect((await w.job(jobId)).pending?.promptToUser).toBe("Give me a moment, checking something...");
   });

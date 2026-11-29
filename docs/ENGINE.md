@@ -145,3 +145,37 @@ For a `FAILED` event with code `SITE_DOWN` or `UNKNOWN`, if the supervisor sends
 ## HTTP API (api Lambda)
 
 See `services/api/src/lib/api-types.ts` for shapes. Auth: header `x-api-key` compared in constant time to SSM SecureString `/govagent/api-key` (cached 5 minutes per container). CORS `*`. Validation with the zod body schemas from `@govagent/shared`. `POST .../messages`: 404 if the conversation is missing; save the user message (`newSortKey`), `touchConversation`, `ProcessInvoker.invoke({ conversationId, messageSk })`, return 202 within ~1 s. Attachments are returned as presigned URLs (1 hour). `GET /jobs/{id}/events` returns events as stored (they never hold secrets).
+
+## Changes after the adversarial review (2026-11-29)
+
+These rules override the sections above where they differ. Each came from a reviewed, reproduced finding (ids in DECISIONS.md / the review file).
+
+### Which job a message belongs to
+- **Drain after a stop.** `endJob` always sets `endedAt`. When it sends Instinct "Please stop this job." it also sets `stopSentAt` and keeps the lock: the next queued job does not start yet. The sweeper releases an ended job's lock (and its conversation, `contextStartSk` = its newest message) once `now - max(endedAt, lastInstinctAt) >= 60 s`, then starts the next queued job. Endings without a stop (verified DONE, payment handoff) release at once.
+- While the holder is draining, Instinct messages are logged on that job as `IGNORED` (masked with its user's profile); images are added to it; `lastInstinctAt` is updated so the drain waits for quiet.
+- A message WhatsApp-stamped (`receivedAt`) more than 5 s before the holder's `sentAt` belongs to an earlier job: logged `IGNORED`, not routed.
+- An image under `jobs/<X>/` where X is another real job id goes to job X, never to the holder. Final messages attach only screenshots under `jobs/<jobId>/`.
+- `IGNORED` events under `UNASSIGNED` store no text (`"[not stored]"`), only metadata (waMessageId, length, kinds, s3Key, reason).
+- Each part of an inbound message is handled once (`claimOnce("wa#<id>#<i>")`, `#img`); each user message once (`claimOnce("msg#<conversationId>#<sk>")`).
+
+### Timers
+- `sendToInstinct` sets `lastSentAt`. Instinct silence = `now - max(lastInstinctAt, lastSentAt, sentAt) > 10 min`, so time spent waiting for the user doesn't count. Slow stage = `now - max(lastStageAt, lastUserAt, lastSentAt, sentAt) >= 3 min`.
+- DONE stores `screenshotsAtDone`; verification runs when `screenshots - screenshotsAtDone >= expected` (1 for STATUS_CHECK / INFO, else the DONE JSON's screenshot count, at least 1). Images sent just before DONE in the same burst count; earlier ones (e.g. a captcha) don't. The supervisor gets the post-DONE count.
+- Sweeper verification attempts use `counters.verifyAttempts` (3, then `VERIFY_FAILED`); `retryCount` is only the supervisor's SITE_DOWN/UNKNOWN retry.
+- A supervisor call that fails on a non-DONE event sets `pendingDecision {eventSk, since, attempts}`; the sweeper retries it after 60 s, and after 3 attempts ends the job `FAILED SUPERVISOR_FAILED` with the error template.
+- `tryStartJob` touches a queued job right before taking the lock, so the sweeper's stale-QUEUED-holder check can't free a lock that is being taken.
+
+### Codes and privacy
+- OTP / captcha requests sent under INFO, CHOICE, HELP or untagged (`asksForCode`) take the code path, never the supervisor.
+- Captcha: a screenshot is reused only if it arrived after the last captcha prompt/forward; otherwise `needsImage`. After 45 s without an image the sweeper shows the prompt anyway. A new image while the prompt is open re-shows it. While `needsImage` is set, user messages get the holding reply (they are not the answer).
+- After an OTP/captcha prompt or forward (`codeForwardedAt`, 15-20 min window), user text that looks like a code is logged `[hidden]` with `sensitive: true`, and code-like tokens are redacted from anything sent to the LLM. A router-question answer that is a code, to a question about a code, is forwarded as `OTP: <code>` without the LLM.
+- Every user line sent to an LLM goes through the profile masker (now tolerant of spaces, dashes, `+91`/`0` prefixes and re-punctuated text) and `redactIds` (Aadhaar, PAN, and named voter ID / licence / passport numbers). Plan `goal` / `free_text` are ID-redacted when the job is created; `TASK_SENT` logs the masked template; the supervisor sees a masked plan.
+- The consent prompt is shown with the quote's braces replaced and without the leak check (website wording like "router" must not hide it).
+
+### Supervisor decisions
+- Decisions are applied only if the job is still in the status it had before the LLM call (conditional write first, then send). A stale decision is logged with `meta.stale`.
+- `final_to_user` / `ask_user` / `abort` fill `{{field}}` from the user's own profile before the leak check; a blocked final message falls back to `final_done` (with the reference number) / `final_done_no_ref` / `final_failed`, never to "checking something".
+- After the 8-exchange limit, a "keep trying" answer to the forced question is honoured with 4 more exchanges.
+- `final_to_user` with `verified: false` ends `FAILED` if the job log has any Instinct FAILED event (not only when it is the latest event).
+- `reply_to_agent` closes an open router question only when the latest event is the user's answer to it.
+- Endings that invite the user to try again (timeouts, send/verify/supervisor failures, error template) keep the chat context, so "try again" re-plans the same request.

@@ -1,29 +1,51 @@
 // Router supervisor mode (Section 5.3, Appendix C): build the input, call
 // the LLM, enforce the code limits, apply the action.
+//
+// Several invocations can run the supervisor for one job at once (the sweeper,
+// an arriving screenshot, the user's answer). A decision is applied only if the
+// job is still in the status the LLM was shown: the status change is written
+// first, conditionally, and nothing is sent to Instinct or the user if it fails.
 
 import {
   ACTIVE_JOB_STATUSES,
   LIMITS,
   SUPERVISOR_SYSTEM_PROMPT,
   SupervisorOutputSchema,
+  VAULT_PHRASE,
   buildSupervisorInput,
   callJson,
   fillPlaceholders,
+  redactUserText,
   renderExtraTemplate,
   type ChatLine,
   type EventSource,
   type JobEventRecord,
   type JobRecord,
+  type MessageRecord,
+  type PlanningOutput,
   type SupervisorOutput,
 } from "@govagent/shared";
-import type { EngineDeps } from "../lib/ports.js";
-import { ctxForJob, isActive, isoNow, type Ctx } from "./context.js";
+import type { EngineDeps, JobPatch } from "../lib/ports.js";
+import {
+  codeHistory,
+  ctxForJob,
+  isActive,
+  isoNow,
+  nearCode,
+  safeUserText,
+  sortKeyTime,
+  type CodeHistory,
+  type Ctx,
+} from "./context.js";
 import { needDetailsText } from "./details.js";
 import { endJob, sendToInstinct } from "./jobs.js";
-import { logError, logEvent, sayToUser, screenForUser } from "./say.js";
+import { maskDeep } from "./mask.js";
+import { logError, logEvent, sayToUser, screenForUser, step } from "./say.js";
 
 /** FAILED codes the supervisor may retry once (Appendix C). */
 const RETRYABLE_FAILURES = ["SITE_DOWN", "UNKNOWN"];
+/** Exchanges allowed after the user answers the forced "stuck" question with "keep trying". */
+const KEEP_TRYING_EXCHANGES = 4;
 
 const HIDDEN_TEXT = "[handled by code, not shown]";
 
@@ -33,26 +55,47 @@ function waitingOnCode(job: JobRecord): boolean {
 }
 
 /**
- * The job's chat as the LLM may see it: messages since the job's chat start,
- * OTP/captcha/consent prompts and the user's replies hidden, profile values masked.
+ * Chat as an LLM may see it: code-handled prompts and replies hidden, profile
+ * values masked, vault-only IDs hidden in what the user typed, and one-time
+ * codes too near an OTP/captcha prompt or forward. `codes: false` keeps codes
+ * (the extractor needs ordinary values such as a meter number); user messages
+ * after `hideUserAfter` (an open OTP/captcha/consent prompt) are hidden.
  */
-export async function jobChat(deps: EngineDeps, job: JobRecord, ctx: Ctx, events: JobEventRecord[]): Promise<ChatLine[]> {
+export function chatForLlm(
+  messages: readonly MessageRecord[],
+  ctx: Ctx,
+  history: CodeHistory,
+  opts: { codes?: boolean; hideUserAfter?: string | null } = {},
+): ChatLine[] {
+  return messages.map((m) => {
+    const afterPrompt = m.role === "user" && opts.hideUserAfter != null && m.sk > opts.hideUserAfter;
+    if (history.hiddenSks.has(m.sk) || afterPrompt) return { role: m.role, text: HIDDEN_TEXT };
+    if (m.role === "assistant") return { role: m.role, text: ctx.mask(m.text) };
+    const codes = opts.codes !== false && nearCode(history, sortKeyTime(m.sk));
+    return { role: m.role, text: safeUserText(ctx, m.text, codes) };
+  });
+}
+
+/** The job's chat (since its chat start) as the supervisor, or with `codes: false` the extractor, may see it. */
+export async function jobChat(
+  deps: EngineDeps,
+  job: JobRecord,
+  ctx: Ctx,
+  events: readonly JobEventRecord[],
+  opts: { codes?: boolean } = {},
+): Promise<ChatLine[]> {
   const messages = await deps.store.lastMessages(job.conversationId, LIMITS.supervisorChatMessages, {
     afterSk: job.chatStartSk ?? undefined,
   });
-  // Code-handled prompts (PROMPTED) and the user's replies to them (USER_REPLY).
-  const codeSks = new Set(
-    events
-      .filter((e) => e.meta["sensitive"] === true)
-      .map((e) => e.meta["messageSk"])
-      .filter((sk): sk is string => typeof sk === "string"),
-  );
   // A reply to the open prompt may not be logged as USER_REPLY yet.
   const openPromptAt = waitingOnCode(job) ? job.pending!.askedAt : null;
-  return messages.map((m) => {
-    const hide = codeSks.has(m.sk) || (m.role === "user" && openPromptAt !== null && m.sk > openPromptAt);
-    return { role: m.role, text: hide ? HIDDEN_TEXT : ctx.mask(m.text) };
-  });
+  return chatForLlm(messages, ctx, codeHistory(job, events), { ...opts, hideUserAfter: openPromptAt });
+}
+
+/** What the user typed near an OTP/captcha prompt (even before it arrived) is shown with its codes hidden. */
+function eventForLlm(e: JobEventRecord, history: CodeHistory): JobEventRecord {
+  if (e.from !== "user" || e.meta["sensitive"] === true) return e;
+  return { ...e, text: redactUserText(e.text, { codes: nearCode(history, sortKeyTime(e.sk)) }) };
 }
 
 export async function runSupervisor(deps: EngineDeps, jobId: string, latest: JobEventRecord): Promise<void> {
@@ -62,131 +105,252 @@ export async function runSupervisor(deps: EngineDeps, jobId: string, latest: Job
 
   let decision: SupervisorOutput;
   let attempts: number;
+  let events: JobEventRecord[];
   try {
-    const events = await deps.store.listEvents(jobId);
+    events = await deps.store.listEvents(jobId);
+    const history = codeHistory(job, events);
     const input = buildSupervisorInput({
-      plan: job.plan,
+      // The planner may have copied the user's words (and details) into goal / free_text.
+      plan: maskDeep(job.plan, ctx.mask) as PlanningOutput,
       language: ctx.language ?? "en",
       chat: await jobChat(deps, job, ctx, events),
-      jobEvents: events,
+      jobEvents: events.map((e) => eventForLlm(e, history)),
       profile: ctx.profile,
       counters: job.counters,
       screenshotsCount: job.screenshots.length,
-      latestEvent: latest,
+      latestEvent: eventForLlm(latest, history),
     });
     const res = await callJson(await deps.llm(), { system: SUPERVISOR_SYSTEM_PROMPT, input, schema: SupervisorOutputSchema });
     decision = res.data;
     attempts = res.attempts;
   } catch (err) {
-    // The job stays as it is: a DONE is retried by the sweeper, anything else times out if Instinct waits forever.
     await logError(deps, jobId, "supervisor", err);
+    // A DONE stays VERIFYING and the sweeper verifies it again; anything else the
+    // sweeper retries from pendingDecision (or Instinct would wait for nothing).
+    if (latest.kind !== "DONE") await markPendingDecision(deps, job, latest);
     return;
   }
+  await applyDecision(deps, ctx, job, events, latest, decision, attempts);
+}
 
-  const forced = decision.action === "reply_to_agent" && job.counters.routerExchanges >= LIMITS.maxRouterExchanges;
+/** Records the event whose supervisor call failed, for the sweeper to retry (bounded by attempts). */
+async function markPendingDecision(deps: EngineDeps, job: JobRecord, latest: JobEventRecord): Promise<void> {
+  const previous = job.pendingDecision;
+  const now = isoNow(deps);
+  const pendingDecision = {
+    eventSk: latest.sk,
+    since: now,
+    attempts: (previous?.eventSk === latest.sk ? previous.attempts : 0) + 1,
+  };
+  await step(deps, job.jobId, "pending decision", () =>
+    deps.store.updateJob(job.jobId, { pendingDecision }, now, ACTIVE_JOB_STATUSES),
+  );
+}
+
+/** What a decision does once the job's status has been changed for it. */
+type Effect =
+  | { kind: "reply"; toAgent: string; filled: string }
+  | { kind: "ask"; text: string; from: EventSource; meta: Record<string, unknown> }
+  | { kind: "final" | "abort"; text: string }
+  | { kind: "none" };
+
+async function applyDecision(
+  deps: EngineDeps,
+  ctx: Ctx,
+  job: JobRecord,
+  events: readonly JobEventRecord[],
+  latest: JobEventRecord,
+  decision: SupervisorOutput,
+  attempts: number,
+): Promise<void> {
+  const { store } = deps;
+  const { jobId } = job;
+  // The user told the forced "stuck" question to keep trying: allow a few more exchanges.
+  const keepTrying = decision.action === "reply_to_agent" && answersForcedQuestion(events, latest);
+  // Code-enforced limit (Section 5.3), whatever the LLM said.
+  const forced =
+    decision.action === "reply_to_agent" && !keepTrying && job.counters.routerExchanges >= LIMITS.maxRouterExchanges;
+  const effect = effectOf(decision, ctx, forced);
+
+  const now = isoNow(deps);
+  const current =
+    effect.kind === "none" ? job : await store.updateJob(jobId, transition(job, effect, latest, ctx, now, keepTrying), now, [job.status]);
   await logEvent(deps, jobId, "router", "SUPERVISOR", decision.reason, {
     action: decision.action,
     verified: decision.verified,
     attempts,
     ...(forced ? { forced: true } : {}),
+    ...(keepTrying ? { keepTrying: true } : {}),
+    // The job changed while the LLM was thinking (another run acted, or it ended): not applied.
+    ...(current ? {} : { stale: true }),
   });
-  deps.log.info("supervisor decision", { jobId, action: decision.action, attempts, forced, latest: latest.kind });
+  deps.log.info("supervisor decision", { jobId, action: decision.action, attempts, forced, stale: !current, latest: latest.kind });
+  if (!current) return;
 
-  if (forced) {
-    await logEvent(
-      deps,
-      jobId,
-      "system",
-      "LIMIT_FORCED",
-      `${LIMITS.maxRouterExchanges} router exchanges reached: asking the user instead of replying`,
-      { limit: "routerExchanges", value: job.counters.routerExchanges },
-    );
-    await askUser(deps, ctx, jobId, renderExtraTemplate("stuck", ctx.language), "system");
-    return;
-  }
-
-  switch (decision.action) {
-    case "reply_to_agent":
-      return replyToAgent(deps, ctx, jobId, decision.to_agent, latest);
-    case "ask_user":
-      return askUser(deps, ctx, jobId, decision.to_user, "router");
-    case "final_to_user":
-      return finalToUser(deps, jobId, decision, latest);
-    case "abort": {
-      const fresh = await deps.store.getJob(jobId);
-      if (fresh) {
-        await endJob(deps, fresh, "ABORTED", {
-          toUser: decision.to_user,
-          stopInstinct: true,
-          logAs: { from: "router", kind: "ABORT" },
-        });
+  switch (effect.kind) {
+    case "none":
+      if (job.pendingDecision) {
+        await step(deps, jobId, "clear pending decision", () => store.updateJob(jobId, { pendingDecision: null }, now));
       }
       return;
-    }
-    case "none":
-      return; // already logged as SUPERVISOR
+    case "reply":
+      return replyToAgent(deps, ctx, jobId, effect, latest);
+    case "ask":
+      if (forced) {
+        await logEvent(
+          deps,
+          jobId,
+          "system",
+          "LIMIT_FORCED",
+          `${LIMITS.maxRouterExchanges} router exchanges reached: asking the user instead of replying`,
+          { limit: "routerExchanges", value: job.counters.routerExchanges },
+        );
+      }
+      return askUser(deps, ctx, current, effect);
+    case "final":
+      return finalToUser(deps, ctx, current, effect.text, decision.verified, events, latest);
+    case "abort":
+      await endJob(deps, current, "ABORTED", { toUser: effect.text, stopInstinct: true, logAs: { from: "router", kind: "ABORT" } });
+      return;
   }
 }
 
-async function replyToAgent(deps: EngineDeps, ctx: Ctx, jobId: string, toAgent: string, latest: JobEventRecord): Promise<void> {
-  const { store } = deps;
-  const filled = fillPlaceholders(toAgent, ctx.profile);
-  if (filled.missing.length > 0) {
-    // Never send a half-filled reply: ask the user for the details first.
-    await askUser(deps, ctx, jobId, needDetailsText(filled.missing, ctx.language), "system", {
-      missingFields: filled.missing,
-    });
-    return;
+function effectOf(decision: SupervisorOutput, ctx: Ctx, forced: boolean): Effect {
+  if (forced) {
+    return { kind: "ask", text: renderExtraTemplate("stuck", ctx.language), from: "system", meta: { forced: true } };
   }
-  await sendToInstinct(deps, jobId, "REPLY", filled.text, { from: "router", kind: "REPLY_TO_AGENT", text: toAgent });
+  switch (decision.action) {
+    case "reply_to_agent": {
+      const filled = fillPlaceholders(decision.to_agent, ctx.profile);
+      // Never send a half-filled reply: ask the user for the details first.
+      return filled.missing.length > 0
+        ? {
+            kind: "ask",
+            text: needDetailsText(filled.missing, ctx.language),
+            from: "system",
+            meta: { missingFields: filled.missing },
+          }
+        : { kind: "reply", toAgent: decision.to_agent, filled: filled.text };
+    }
+    case "ask_user":
+      return { kind: "ask", text: forUser(decision.to_user, ctx), from: "router", meta: {} };
+    case "final_to_user":
+      return { kind: "final", text: forUser(decision.to_user, ctx) };
+    case "abort":
+      return { kind: "abort", text: forUser(decision.to_user, ctx) };
+    case "none":
+      return { kind: "none" };
+  }
+}
+
+/** The job change that goes with an effect; written only if the status is still the one the LLM saw. */
+function transition(job: JobRecord, effect: Effect, latest: JobEventRecord, ctx: Ctx, now: string, keepTrying: boolean): JobPatch {
+  const patch: JobPatch = job.pendingDecision ? { pendingDecision: null } : {};
+  if (effect.kind === "reply") {
+    // Instinct is working again. An open OTP/captcha/consent prompt stays open, and so does
+    // the user's open question unless this reply acts on their answer to it.
+    if (job.status === "VERIFYING") {
+      patch.status = "RUNNING";
+      patch.verifyingSince = null;
+    } else if (job.status === "WAITING_USER" && job.pending?.type === "ROUTER_QUESTION" && latest.kind === "USER_ANSWER") {
+      patch.status = "RUNNING";
+      patch.pending = null;
+    }
+    if (keepTrying) patch.counters = { ...job.counters, routerExchanges: LIMITS.maxRouterExchanges - KEEP_TRYING_EXCHANGES };
+  } else if (effect.kind === "ask" && !waitingOnCode(job)) {
+    // Pending is set before the question is shown, so a quick answer is never mistaken for chatter.
+    patch.status = "WAITING_USER";
+    patch.pending = {
+      type: "ROUTER_QUESTION",
+      promptToUser: ctx.mask(screenForUser(effect.text, ctx.language).text),
+      askedAt: now,
+    };
+  }
+  return patch;
+}
+
+/**
+ * The supervisor writes {{field}} for profile values (Appendix C). In a message for the
+ * user they are filled with the user's own values; vault-only fields are dropped (their
+ * values are never looked up). Unknown fields stay, so the leak check catches them.
+ */
+function forUser(text: string, ctx: Ctx): string {
+  return fillPlaceholders(text, ctx.profile).text.split(VAULT_PHRASE).join("").replace(/ {2,}/g, " ").trim();
+}
+
+/** True if `latest` is the user's answer to the code-forced "stuck" question. */
+function answersForcedQuestion(events: readonly JobEventRecord[], latest: JobEventRecord): boolean {
+  if (latest.kind !== "USER_ANSWER") return false;
+  const question = events.filter((e) => e.kind === "ASK_USER" && e.meta["notSent"] === undefined && e.sk < latest.sk).at(-1);
+  return question?.meta["forced"] === true;
+}
+
+/** Instinct's latest FAILED report, unless a DONE came after it. */
+function reportedFailure(events: readonly JobEventRecord[], latest: JobEventRecord): JobEventRecord | undefined {
+  const all = events.some((e) => e.sk === latest.sk) ? events : [...events, latest];
+  const last = all.filter((e) => e.from === "instinct" && (e.kind === "FAILED" || e.kind === "DONE")).at(-1);
+  return last?.kind === "FAILED" ? last : undefined;
+}
+
+async function replyToAgent(
+  deps: EngineDeps,
+  ctx: Ctx,
+  jobId: string,
+  effect: Extract<Effect, { kind: "reply" }>,
+  latest: JobEventRecord,
+): Promise<void> {
+  const { store } = deps;
+  await sendToInstinct(deps, jobId, "REPLY", effect.filled, { from: "router", kind: "REPLY_TO_AGENT", text: ctx.mask(effect.toAgent) });
   const now = isoNow(deps);
   await store.incrementCounter(jobId, "routerExchanges", now);
   if (latest.kind === "FAILED" && RETRYABLE_FAILURES.includes(String(latest.meta["code"]))) {
     await store.incrementCounter(jobId, "retryCount", now);
   }
-  // Instinct is working again. An open OTP/captcha/consent prompt stays open.
-  const job = await store.getJob(jobId);
-  if (job?.status === "VERIFYING") {
-    await store.updateJob(jobId, { status: "RUNNING", verifyingSince: null }, now, ["VERIFYING"]);
-  } else if (job?.status === "WAITING_USER" && !waitingOnCode(job)) {
-    await store.updateJob(jobId, { status: "RUNNING", pending: null }, now, ["WAITING_USER"]);
-  }
 }
 
-async function askUser(
-  deps: EngineDeps,
-  ctx: Ctx,
-  jobId: string,
-  text: string,
-  from: EventSource,
-  meta: Record<string, unknown> = {},
-): Promise<void> {
-  const { store } = deps;
-  const job = await store.getJob(jobId);
-  if (!job || !isActive(job.status)) return;
+async function askUser(deps: EngineDeps, ctx: Ctx, job: JobRecord, effect: Extract<Effect, { kind: "ask" }>): Promise<void> {
   if (waitingOnCode(job)) {
     // One question at a time, and the user's next message must reach the
     // OTP/captcha/consent handler, never the LLM. Logged, not sent.
-    await logEvent(deps, jobId, from, "ASK_USER", ctx.mask(text), { ...meta, notSent: `waiting for ${job.pending!.type}` });
+    await logEvent(deps, job.jobId, effect.from, "ASK_USER", ctx.mask(effect.text), {
+      ...effect.meta,
+      notSent: `waiting for ${job.pending!.type}`,
+    });
     return;
   }
-  const now = isoNow(deps);
-  const pending = { type: "ROUTER_QUESTION" as const, promptToUser: screenForUser(text, ctx.language).text, askedAt: now };
-  // Pending is set before the question is shown, so a quick answer is never mistaken for chatter.
-  if (!(await store.updateJob(jobId, { status: "WAITING_USER", pending }, now, ACTIVE_JOB_STATUSES))) return;
-  const saved = await sayToUser(deps, ctx, text);
-  await logEvent(deps, jobId, from, "ASK_USER", saved.text, meta);
+  const saved = await sayToUser(deps, ctx, effect.text);
+  await logEvent(deps, job.jobId, effect.from, "ASK_USER", saved.text, effect.meta);
 }
 
-async function finalToUser(deps: EngineDeps, jobId: string, decision: SupervisorOutput, latest: JobEventRecord): Promise<void> {
-  const job = await deps.store.getJob(jobId);
-  if (!job) return;
-  const failed = !decision.verified && latest.kind === "FAILED";
-  await endJob(deps, job, failed ? "FAILED" : "DONE", {
-    toUser: decision.to_user,
+async function finalToUser(
+  deps: EngineDeps,
+  ctx: Ctx,
+  job: JobRecord,
+  text: string,
+  verified: boolean,
+  events: readonly JobEventRecord[],
+  latest: JobEventRecord,
+): Promise<void> {
+  // FAILED if not verified and Instinct reported a failure (Section 5.3), even if the user was asked about it first.
+  const failure = verified ? undefined : reportedFailure(events, latest);
+  const rawRef = job.result?.["reference_id"];
+  const ref = typeof rawRef === "string" || typeof rawRef === "number" ? String(rawRef).replace(/[{}]/g, "").trim() : "";
+  // If the leak check blocks the LLM's message, the user still gets the outcome, not "checking something".
+  const fallback = failure
+    ? renderExtraTemplate("final_failed", ctx.language)
+    : ref
+      ? renderExtraTemplate("final_done", ctx.language, { ref })
+      : renderExtraTemplate("final_done_no_ref", ctx.language);
+  await endJob(deps, job, failure ? "FAILED" : "DONE", {
+    toUser: text,
+    fallbackToUser: fallback,
     attachments: job.screenshots,
-    ...(failed
-      ? { failure: { code: String(latest.meta["code"] ?? "UNKNOWN"), reason: String(latest.meta["reason"] ?? "") } }
+    ...(failure
+      ? {
+          failure: { code: String(failure.meta["code"] ?? "UNKNOWN"), reason: String(failure.meta["reason"] ?? "") },
+          // A failure invites a retry: keep the request in the planning context.
+          keepChatContext: true,
+        }
       : {}),
     logAs: { from: "router", kind: "FINAL_TO_USER" },
   });

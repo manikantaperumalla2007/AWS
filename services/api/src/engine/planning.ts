@@ -7,6 +7,7 @@ import {
   buildPlanningInput,
   callJson,
   newJobId,
+  redactIds,
   renderExtraTemplate,
   renderUserTemplate,
   type ChatLine,
@@ -16,26 +17,28 @@ import {
   type UserRecord,
 } from "@govagent/shared";
 import type { EngineDeps } from "../lib/ports.js";
-import { errorMessage, isoNow, makeCtx } from "./context.js";
+import { codeHistory, errorMessage, isoNow, makeCtx, type CodeHistory, type Ctx } from "./context.js";
 import { missingFields, needDetailsText, saveDetailsFromChat } from "./details.js";
 import { tryStartJob } from "./jobs.js";
 import { logEvent, sayToUser } from "./say.js";
+import { chatForLlm } from "./supervisor.js";
 
 const PLANNING_CHAT_MESSAGES = 20;
+/** Messages read before the planning window, to find the job that just ended there. */
+const EARLIER_MESSAGES = 5;
+/** Jobs (newest first) whose logs are read for OTP/captcha/consent prompts and replies. */
+const MAX_JOBS_CHECKED = 3;
 const JOB_ID_TRIES = 5;
 
 export async function planAndStart(deps: EngineDeps, conversation: ConversationRecord, user: UserRecord): Promise<void> {
   const { store } = deps;
   const { conversationId } = conversation;
-  // Only chat after the last finished job, so "thanks" doesn't re-plan it.
-  const chat: ChatLine[] = (
-    await store.lastMessages(conversationId, PLANNING_CHAT_MESSAGES, { afterSk: conversation.contextStartSk ?? undefined })
-  ).map(({ role, text }) => ({ role, text }));
+  const chat = await planningChat(deps, conversation, makeCtx(conversationId, null, conversation.language, user.profile));
 
   let plan: PlanningOutput;
   let attempts: number;
   try {
-    const input = buildPlanningInput({ conversation: chat, sites: await store.listSites(), profile: user.profile });
+    const input = buildPlanningInput({ conversation: chat.planner, sites: await store.listSites(), profile: user.profile });
     const res = await callJson(await deps.llm(), { system: PLANNING_SYSTEM_PROMPT, input, schema: PlanningOutputSchema });
     plan = res.data;
     attempts = res.attempts;
@@ -56,7 +59,7 @@ export async function planAndStart(deps: EngineDeps, conversation: ConversationR
 
   let missing = missingFields(plan.fields_needed, user.profile);
   if (missing.length > 0) {
-    const profile = await saveDetailsFromChat(deps, user.userId, chat, missing);
+    const profile = await saveDetailsFromChat(deps, user.userId, chat.extractor, missing);
     if (profile) missing = missingFields(plan.fields_needed, profile);
   }
   if (missing.length > 0) {
@@ -77,7 +80,7 @@ export async function planAndStart(deps: EngineDeps, conversation: ConversationR
     await sayToUser(deps, ctx, renderUserTemplate("holding", plan.language));
     return;
   }
-  await logEvent(deps, job.jobId, "router", "PLAN", plan.goal, {
+  await logEvent(deps, job.jobId, "router", "PLAN", ctx.mask(job.plan.goal), {
     task_type: plan.task_type,
     site_id: plan.site_id,
     flow: plan.flow,
@@ -89,6 +92,43 @@ export async function planAndStart(deps: EngineDeps, conversation: ConversationR
     await logEvent(deps, job.jobId, "system", "QUEUED", "Waiting for the job that holds the Instinct lock");
     await sayToUser(deps, { ...ctx, jobId: job.jobId }, renderExtraTemplate("queued", plan.language));
   }
+}
+
+/**
+ * Chat after the last finished job (so "thanks" doesn't re-plan it), as the LLM may
+ * see it: OTP/captcha/consent prompts and replies of recent jobs hidden, profile
+ * values masked, ID numbers hidden, and codes typed near a code prompt hidden. The
+ * extractor gets the same chat with codes kept (it needs ordinary values).
+ */
+async function planningChat(
+  deps: EngineDeps,
+  conversation: ConversationRecord,
+  ctx: Ctx,
+): Promise<{ planner: ChatLine[]; extractor: ChatLine[] }> {
+  const { store } = deps;
+  const start = conversation.contextStartSk;
+  const recent = await store.lastMessages(conversation.conversationId, PLANNING_CHAT_MESSAGES + EARLIER_MESSAGES);
+  const window = recent.filter((m) => !start || m.sk > start).slice(-PLANNING_CHAT_MESSAGES);
+  // Jobs that spoke in (or just before) the window: their logs say which messages were code-handled.
+  const jobIds = [...new Set(recent.map((m) => m.jobId).filter((id): id is string => !!id))].slice(-MAX_JOBS_CHECKED);
+  const history: CodeHistory = { hiddenSks: new Set(), codeTimes: [] };
+  for (const jobId of jobIds) {
+    const [job, events] = await Promise.all([store.getJob(jobId), store.listEvents(jobId)]);
+    codeHistory(job, events, history);
+  }
+  return {
+    planner: chatForLlm(window, ctx, history),
+    extractor: chatForLlm(window, ctx, history, { codes: false }),
+  };
+}
+
+/** ID numbers the planner copied from the chat never reach Instinct (WhatsApp) or the job log. */
+function withoutIds(plan: PlanningOutput): PlanningOutput {
+  return {
+    ...plan,
+    goal: redactIds(plan.goal),
+    free_text: Object.fromEntries(Object.entries(plan.free_text).map(([label, text]) => [label, redactIds(text)])),
+  };
 }
 
 async function createJob(
@@ -104,7 +144,7 @@ async function createJob(
       conversationId: conversation.conversationId,
       userId,
       status: "QUEUED",
-      plan,
+      plan: withoutIds(plan),
       pending: null,
       counters: { routerExchanges: 0, helpCount: 0, retryCount: 0 },
       screenshots: [],

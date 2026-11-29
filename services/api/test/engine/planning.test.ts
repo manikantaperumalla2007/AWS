@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXTRACT_SYSTEM_PROMPT, LlmError, PLANNING_SYSTEM_PROMPT, newSortKey } from "@govagent/shared";
-import { PROFILE, World, readyPlan, sup } from "./harness.js";
+import { PROFILE, SECOND, World, readyPlan, sup } from "./harness.js";
 
 let w: World;
 beforeEach(async () => {
@@ -212,6 +212,9 @@ describe("planning (process Lambda, no active job)", () => {
     w.llm.reply(sup("abort", { to_user: "Okay, I've stopped." }));
     await w.instinctSays("Something odd happened on the page");
     expect((await w.job(first)).status).toBe("ABORTED");
+    // After a stop the lock drains; the sweeper frees it after a quiet minute and starts the queue.
+    w.clock.advance(61 * SECOND);
+    await w.sweep();
 
     const job = await w.job(second);
     expect(job.status).toBe("FAILED");
