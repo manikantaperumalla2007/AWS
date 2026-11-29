@@ -134,3 +134,23 @@ Also drafted `docs/instinct-context.md`: the one-time message to send Instinct (
 - Instinct JID `16506401551@s.whatsapp.net` (stack context `instinctJid`). Linked account: the user's number ending 6561, stored only in SSM `/govagent/bridge-phone` (not in the repo). The user chose this number knowing a secondary number carries less ban risk.
 - `scripts/deploy-bridge.sh --pair-phone ...` built and started the bridge; pairing code entered on the phone; logs show `WhatsApp connected` and `outbound running` (one 515 reconnect right after pairing is normal).
 - Next: the user sends `docs/instinct-context.md` to Instinct from the phone and reports the 7 answers; the bridge's receive path is confirmed by the inbound log.
+
+## Instinct capability answers (2026-11-29, received through the bridge)
+
+1. Indian .gov.in / .nic.in sites load, EXCEPT myaadhaar.uidai.gov.in (geo-blocked: UIDAI tasks come back FAILED GEO_BLOCKED). Don't use UIDAI for the demo.
+2. Solves most captchas itself; NEED_INPUT[CAPTCHA] with a screenshot if unreadable or failed twice.
+3. Holds a job open while waiting for an OTP; logs in again if the site session expires.
+4. Sends screenshots as images in the chat.
+5. Vault holds one item: "Aadhaar number". Any other ID is not available; for a missing ID Instinct replies NEED_INPUT[INFO] with a secure one-time link to add it.
+6. Can upload a file sent in the chat.
+7. Never pays, never creates accounts, never consents or submits without the matching NEED_INPUT. Demo task must not need an account the user doesn't already have.
+
+## Router model (2026-11-29)
+
+- The user asked for a lighter model ("use some lower model for now"). `gemini-3.8-flash` was also returning 503 high demand on the free tier.
+- Router: `gemini-3.5-flash-lite` (thinking MINIMAL), about 1 s per planning call; fallback `gemini-3.1-flash-lite` on overload/timeouts (`ROUTER_FALLBACK_MODEL_ID`). No top-tier model.
+- The light model labelled plain English as Hinglish, so the reply language is detected in code from the user's words and given to the planner as `user_language`.
+
+## End-to-end test on AWS (2026-11-29 17:30 UTC)
+
+With the bridge paused and `scripts/fake-instinct.ts --scenario otp` standing in for Instinct, a fresh CLI conversation ran the whole flow on the deployed stack: "my electricity bill is wrong" -> planner asked for state/city -> answer -> job JPQNQJ started -> "Logging in" -> OTP prompt with the masked number -> OTP forwarded (hidden in the log) -> "Filling" -> "Submitting" -> supervisor answered CONFIRM_SUBMIT itself ("confirm") -> 2 screenshots + DONE -> verified -> final message with the complaint number and both screenshots as presigned URLs. About 40 s from task to final message; no leak-check blocks. This meets the Phase 5 "done when" except that it used the simulator, not real Instinct. The bridge was restarted afterwards and reconnected without a new pairing code.
