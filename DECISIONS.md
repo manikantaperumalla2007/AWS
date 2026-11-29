@@ -154,3 +154,9 @@ Also drafted `docs/instinct-context.md`: the one-time message to send Instinct (
 ## End-to-end test on AWS (2026-11-29 17:30 UTC)
 
 With the bridge paused and `scripts/fake-instinct.ts --scenario otp` standing in for Instinct, a fresh CLI conversation ran the whole flow on the deployed stack: "my electricity bill is wrong" -> planner asked for state/city -> answer -> job JPQNQJ started -> "Logging in" -> OTP prompt with the masked number -> OTP forwarded (hidden in the log) -> "Filling" -> "Submitting" -> supervisor answered CONFIRM_SUBMIT itself ("confirm") -> 2 screenshots + DONE -> verified -> final message with the complaint number and both screenshots as presigned URLs. About 40 s from task to final message; no leak-check blocks. This meets the Phase 5 "done when" except that it used the simulator, not real Instinct. The bridge was restarted afterwards and reconnected without a new pairing code.
+
+## First real Instinct job through the bridge (2026-11-29 18:46 UTC)
+
+Job JHMHW3, deployed stack (code from 37e0907), real WhatsApp bridge and real Instinct. Lookup "customer care number for electricity complaints in Hyderabad, Telangana": planned as INFO (no fields, flow NAVIGATE/SEARCH/RETRIEVE) -> TASK sent via the bridge -> Instinct STATUS -> IMPROVISED (the planner's start_url www.tsspdcl.com does not resolve; Instinct used telangana.gov.in) -> screenshot -> DONE "1912" -> supervisor verified -> final message to the user. About 2 min 45 s. Both directions of the bridge now proven with the real Instinct (PRD Phase 4 done criterion).
+
+Lesson: the light router model invents start URLs when the registry has no entry. For the demo, put the real portal in data/sites.json (Phase 6) so the planner copies its start_url.
