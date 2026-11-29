@@ -4,7 +4,7 @@
     "routerProvider": "gemini",
     "routerModelId": "gemini-3.8-flash",
     "routerThinkingLevel": "LOW",
-    "instinctJid": "not-set",
+    "instinctJid": "16506401551@s.whatsapp.net",
     "createBridge": true,
     "bridgeInstanceType": "t3.small"
   }
