@@ -123,6 +123,8 @@ Five independent reviewers (privacy/security, concurrency, PRD compliance, real-
 - A blocked final message ended the job with only "checking something"; the 8-exchange limit could loop forever; a failed supervisor call was never retried.
 - The real-AWS reviewer ran all 45 DynamoDB calls against DynamoDB Local and found them valid; IAM, user data, queues and bundles checked out.
 
-Fixes: part 1 (shared package and contract) committed; part 2 (engine, infra, scripts, HTTP) in progress, then retest and redeploy.
+Fixes: all findings fixed in two parts (commits 578c28f and d1bca6c), each with a regression test; 760 tests pass (621 before). Not done, judged minor: masking a reordered name ("Verma Asha"), a cap on the post-STOP drain, telling a user when a timed-out job turns out to have been filed after all, and strict ordering of two consent replies sent within a second.
+
+Redeployed 2026-11-29 15:48 UTC (93 s). Verified on AWS: process/inbound timeouts 240 s; the bridge instance is still Online, can no longer read /govagent/api-key (AccessDenied) and can still read /govagent/instinct-jid; a chat message goes through the deployed API and process Lambda, failing only on the missing Gemini key as expected.
 
 Also drafted `docs/instinct-context.md`: the one-time message to send Instinct (reply protocol + 7 capability questions). Open question 2 is answered by it: the file didn't exist, so it was written.
