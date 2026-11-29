@@ -4,7 +4,7 @@
 
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import type { JobEventsResponse } from "../lib/api-types.js";
-import { DEDUP_JOB_ID } from "../lib/store-dynamo.js";
+import { DEDUP_JOB_ID } from "../lib/ports.js";
 import type { RouteHandler } from "./app.js";
 import { afterParam, JOB_ID_PATTERN, json, notFound, pathParam } from "./io.js";
 import { toApiJobEvent, toJobResponse } from "./views.js";

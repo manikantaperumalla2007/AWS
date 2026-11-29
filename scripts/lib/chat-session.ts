@@ -4,6 +4,7 @@
 
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { TERMINAL_JOB_STATUSES, type JobStatus } from "@govagent/shared";
 import type { ApiMessage } from "../../services/api/src/lib/api-types.js";
 import type { Palette } from "./format.js";
@@ -67,7 +68,7 @@ export function profileSyncPatch(previousFields: string[], profile: Record<strin
 // REPL commands
 // ---------------------------------------------------------------------------
 
-export type ChatCommand =
+type ChatCommand =
   | { type: "say"; text: string }
   | { type: "set"; field: string; value: string }
   | { type: "unset"; field: string }
@@ -159,7 +160,7 @@ export interface WaitOptions {
  */
 export async function waitForReplies(poll: () => Promise<number>, opts: WaitOptions): Promise<number> {
   const now = opts.now ?? Date.now;
-  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const sleep = opts.sleep ?? ((ms: number) => delay(ms));
   const start = now();
   let total = 0;
   let lastNewAt: number | null = null;

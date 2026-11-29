@@ -19,6 +19,7 @@
 // are printed, never the text itself.
 
 import { randomInt } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import {
@@ -39,6 +40,7 @@ import {
   type OutboundMessage,
 } from "@govagent/shared";
 import { ulid } from "ulid";
+import { run, secondsOption } from "./lib/cli.js";
 import { loadLocalEnv } from "./lib/env-file.js";
 import { formatClock } from "./lib/format.js";
 import { simulatedScreenshot } from "./lib/png.js";
@@ -61,7 +63,6 @@ const LINGER_MS = 45_000;
 const DEFAULT_LATE_DELAY_S = 20;
 
 const log = (msg: string) => console.log(`SIMULATOR ${formatClock(new Date().toISOString())}  ${msg}`);
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** "NEED_INPUT[OTP]" / "DONE" / "STATUS": what a reply is, without its content. */
 const prefixOf = (text: string) => /^[A-Z_]+(?:\[[A-Z_]+\])?/.exec(text)?.[0] ?? "text";
@@ -202,13 +203,15 @@ function parseOptions() {
     process.exit(0);
   }
   if (!(SCENARIOS as readonly string[]).includes(values.scenario)) throw new Error(`Unknown scenario "${values.scenario}". ${usage}`);
-  const timeoutS = values.timeout === undefined ? null : Number(values.timeout);
-  if (timeoutS !== null && (!Number.isFinite(timeoutS) || timeoutS <= 0)) throw new Error("--timeout needs a positive number of seconds");
   if (values.late && values.scenario !== "timeout") throw new Error(`--late only applies to --scenario timeout. ${usage}`);
   if (values["late-delay"] !== undefined && !values.late) throw new Error(`--late-delay needs --late. ${usage}`);
-  const lateDelayS = values["late-delay"] === undefined ? DEFAULT_LATE_DELAY_S : Number(values["late-delay"]);
-  if (!Number.isFinite(lateDelayS) || lateDelayS < 0) throw new Error("--late-delay needs a number of seconds");
-  return { scenario: values.scenario as ScenarioName, once: values.once, timeoutS, late: values.late, lateDelayS };
+  return {
+    scenario: values.scenario as ScenarioName,
+    once: values.once,
+    timeoutS: secondsOption("--timeout", values.timeout) ?? null,
+    late: values.late,
+    lateDelayS: secondsOption("--late-delay", values["late-delay"]) ?? DEFAULT_LATE_DELAY_S,
+  };
 }
 
 async function main(): Promise<number> {
@@ -266,10 +269,4 @@ async function main(): Promise<number> {
   return 0;
 }
 
-main().then(
-  (code) => process.exit(code),
-  (err: unknown) => {
-    console.error(`SIMULATOR error: ${(err as Error).message}`);
-    process.exit(1);
-  },
-);
+run("SIMULATOR error", main);

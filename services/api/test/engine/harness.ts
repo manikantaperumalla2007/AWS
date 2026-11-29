@@ -19,11 +19,11 @@ import { handleInstinctMessage, handleUserMessage, sweep } from "../../src/engin
 import type { EngineDeps, Logger, OutboundQueue } from "../../src/lib/ports.js";
 import { MemoryStore } from "../../src/lib/store-memory.js";
 
-export const START = Date.parse("2026-11-29T10:00:00.000Z");
+const START = Date.parse("2026-11-29T10:00:00.000Z");
 export const SECOND = 1000;
 export const MINUTE = 60 * SECOND;
 
-export class FakeClock {
+class FakeClock {
   constructor(private t = START) {}
   /** Every read moves time on 1 ms, so sort keys written in one step keep their order. */
   now(): Date {
@@ -34,7 +34,7 @@ export class FakeClock {
   }
 }
 
-export class FakeOutbound implements OutboundQueue {
+class FakeOutbound implements OutboundQueue {
   readonly sent: OutboundMessage[] = [];
   failNext = false;
   async send(message: OutboundMessage): Promise<void> {
@@ -52,7 +52,7 @@ export class FakeOutbound implements OutboundQueue {
 }
 
 /** Returns queued outputs in order; throws when the script runs out. */
-export class FakeLlm implements LlmClient {
+class FakeLlm implements LlmClient {
   readonly provider = "gemini" as const;
   readonly modelId = "fake-model";
   readonly requests: LlmRequest[] = [];
@@ -60,10 +60,6 @@ export class FakeLlm implements LlmClient {
 
   reply(...outputs: Array<string | object | Error>): void {
     for (const o of outputs) this.script.push(typeof o === "string" || o instanceof Error ? o : JSON.stringify(o));
-  }
-
-  get unused(): number {
-    return this.script.length;
   }
 
   async complete(req: LlmRequest): Promise<LlmResponse> {
@@ -92,7 +88,7 @@ export class FakeLlm implements LlmClient {
   }
 }
 
-export class MemoryLogger implements Logger {
+class MemoryLogger implements Logger {
   readonly lines: Array<{ level: string; message: string; data?: Record<string, unknown> }> = [];
   info(message: string, data?: Record<string, unknown>): void {
     this.lines.push({ level: "info", message, ...(data ? { data } : {}) });
@@ -113,7 +109,7 @@ export const PROFILE = {
   consumer_number: "170012345678",
 };
 
-export const SITE: SiteEntry = {
+const SITE: SiteEntry = {
   siteId: "elec_complaint_mh",
   authority: "State electricity distribution company",
   region: { state: "Maharashtra", districts: ["Pune"] },
@@ -152,7 +148,7 @@ export function sup(action: string, fields: Record<string, unknown> = {}): Recor
 }
 
 /** A second user, for two-user tests; every value differs from PROFILE. */
-export const PROFILE_B = {
+const PROFILE_B = {
   full_name: "Ravi Kumar",
   mobile: "9123456780",
   email: "ravi.kumar@example.com",

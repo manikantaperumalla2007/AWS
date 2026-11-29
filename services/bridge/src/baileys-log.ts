@@ -1,16 +1,17 @@
 // What Baileys and its dependencies may write to the bridge's log.
-// Baileys logs whole protocol nodes and message keys even at "error": for a
-// message from any chat that is the sender's JID, phone number and display
-// name plus the encrypted body. libsignal (inside Baileys) prints Signal
-// sessions, private keys included, with console.info. So neither gets to
-// serialize an object: only the message text and a short error summary pass.
+// Baileys logs whole protocol nodes and message keys even at "error"; for an
+// incoming message that is the sender's JID, phone number and display name
+// plus the encrypted body, whatever chat it came from. libsignal (inside
+// Baileys) prints Signal sessions, private keys included, with console.info.
+// So neither gets to print an object: only the text and a short error summary
+// pass.
 
 import type { SocketConfig } from "@whiskeysockets/baileys";
 import { errInfo, scrub, type Log } from "./log.js";
 
 type BaileysLogger = SocketConfig["logger"];
 
-/** pino's level names (Baileys never logs above "error", so "fatal" and "silent" both mean nothing). */
+/** pino's level names. Baileys never logs above "error", so "fatal" and "silent" both show nothing. */
 export const BAILEYS_LOG_LEVELS = ["trace", "debug", "info", "warn", "error", "fatal", "silent"] as const;
 export type BaileysLogLevel = (typeof BAILEYS_LOG_LEVELS)[number];
 

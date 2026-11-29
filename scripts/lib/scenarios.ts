@@ -17,7 +17,7 @@ export type ScenarioName = (typeof SCENARIOS)[number];
 
 export type SimStep = { type: "text"; text: string } | { type: "image"; label: string };
 
-export type SimPhase =
+type SimPhase =
   | "await_task"
   | "await_otp"
   | "await_choice"
@@ -28,13 +28,13 @@ export type SimPhase =
   | "finished"
   | "stopped";
 
-export interface TaskDetail {
+interface TaskDetail {
   field: string;
   value: string;
   vault: boolean;
 }
 
-export interface TaskInfo {
+interface TaskInfo {
   pageUrl: string;
   details: TaskDetail[];
   /** TEXT TO USE, or "" when the task has none. */
@@ -58,7 +58,7 @@ export interface SimReaction {
   late: SimStep[];
 }
 
-export interface SimContext {
+interface SimContext {
   /** Reference number for a "submitted" complaint, e.g. "SIM-4K7Q2Z". */
   referenceId(): string;
 }
@@ -68,7 +68,7 @@ export interface SimMessage {
   text: string;
 }
 
-export const SIM_LAST4 = "4821";
+const SIM_LAST4 = "4821";
 /** Reply to "Please stop this job." */
 export const STOP_ACK = "STATUS: Stopped as you asked.";
 const FALLBACK_URL = "https://example.gov.in/";

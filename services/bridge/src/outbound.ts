@@ -1,8 +1,9 @@
 // Outbound: govagent-outbound.fifo -> WhatsApp -> Instinct.
 // One message at a time, at least minGapMs between sends, and the SQS message
-// is deleted only after WhatsApp accepted it; on failure it stays in the queue
-// and comes back after the 60 s visibility timeout (FIFO keeps the order).
-// The text holds profile values (PRD Section 7): it is never logged.
+// is deleted only after the send succeeded (Baileys wrote it to the WhatsApp
+// connection; it does not wait for a delivery receipt). On failure it stays in
+// the queue and comes back after the 60 s visibility timeout (FIFO keeps the
+// order). The text holds profile values (PRD Section 7): it is never logged.
 
 import { OutboundMessageSchema, type OutboundMessage } from "@govagent/shared";
 import { errInfo, type Log } from "./log.js";

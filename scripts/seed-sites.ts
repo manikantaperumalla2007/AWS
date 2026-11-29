@@ -2,40 +2,32 @@
 //
 //   npm run seed-sites -- --dry-run   # validate only, no AWS calls
 //   npm run seed-sites                # validate, then upsert every entry
+//   npm run seed-sites -- --prune     # also delete table entries that are not in the file
 //
-// Every entry is validated with SiteEntrySchema before anything is written.
-// Upserts keep each site's logged improvisations (DynamoStore.putSite).
+// Upserts keep each site's logged improvisations (DynamoStore.putSite). An
+// entry removed from the file stays in the table, and in the router's
+// registry, until --prune; without it the leftovers are only listed.
 // Table names come from the GovAgentStack outputs (or GOVAGENT_*_TABLE_NAME).
 
-import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { DynamoStore } from "../services/api/src/lib/store-dynamo.js";
+import { run } from "./lib/cli.js";
 import { loadLocalEnv } from "./lib/env-file.js";
-import { SITES_FILE } from "./lib/paths.js";
-import { validateSites } from "./lib/sites.js";
+import { readSitesFile, seedSites } from "./lib/sites.js";
 import { awsRegion, requireOutputs } from "./lib/stack.js";
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { "dry-run": { type: "boolean", default: false } } });
+  const { values } = parseArgs({
+    options: { "dry-run": { type: "boolean", default: false }, prune: { type: "boolean", default: false } },
+  });
 
-  let raw: unknown;
-  try {
-    raw = JSON.parse(await readFile(SITES_FILE, "utf8"));
-  } catch (err) {
-    throw new Error(`Could not read data/sites.json: ${(err as Error).message}`);
-  }
-  const result = validateSites(raw);
-  if (!result.ok) {
-    for (const e of result.errors) console.error(`  ${e}`);
-    throw new Error(`data/sites.json is invalid (${result.errors.length} problem(s)); nothing was written.`);
-  }
-  console.log(`data/sites.json: ${result.sites.length} valid site(s): ${result.sites.map((s) => s.siteId).join(", ")}`);
+  const sites = await readSitesFile();
+  console.log(`data/sites.json: ${sites.length} valid site(s): ${sites.map((s) => s.siteId).join(", ")}`);
   if (values["dry-run"]) return console.log("Dry run: nothing written.");
 
   await loadLocalEnv();
-
   const t = await requireOutputs(
     "UsersTableName",
     "ConversationsTableName",
@@ -58,16 +50,24 @@ async function main(): Promise<void> {
     },
     doc,
   );
-  for (const site of result.sites) {
-    await store.putSite(site);
-    console.log(`upserted ${site.siteId} into ${t.SitesTableName}`);
-  }
+
+  const stale = await seedSites(
+    {
+      putSite: (site) => store.putSite(site),
+      listSiteIds: async () => (await store.listSites()).map((s) => s.siteId),
+      deleteSite: async (siteId) => void (await doc.send(new DeleteCommand({ TableName: t.SitesTableName, Key: { siteId } }))),
+    },
+    sites,
+    values.prune,
+  );
+  console.log(`upserted ${sites.length} site(s) into ${t.SitesTableName}`);
+  if (stale.length === 0) return;
+  console.log(
+    values.prune
+      ? `deleted ${stale.join(", ")} (not in data/sites.json)`
+      : `WARNING: ${stale.join(", ")} still in the table but not in data/sites.json, so the router still offers ` +
+          `${stale.length === 1 ? "it" : "them"}. Delete with: npm run seed-sites -- --prune`,
+  );
 }
 
-main().then(
-  () => process.exit(0),
-  (err: unknown) => {
-    console.error(`seed-sites: ${(err as Error).message}`);
-    process.exit(1);
-  },
-);
+run("seed-sites", main);

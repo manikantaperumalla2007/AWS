@@ -102,7 +102,7 @@ function kindColour(kind: string): keyof Palette | null {
 }
 
 /** One log line: "HH:MM:SS  from      KIND              text  meta". */
-export function formatLine(
+function formatLine(
   at: string,
   from: string,
   kind: string,

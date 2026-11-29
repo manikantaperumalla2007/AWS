@@ -8,7 +8,7 @@ set -euo pipefail
 export AWS_PAGER=""
 
 STACK="GovAgentStack"
-# Not LINES: under a terminal bash keeps overwriting that with the window height.
+# Not LINES: in a terminal, bash resets that to the window height after running a command.
 LOG_LINES=200
 while [ $# -gt 0 ]; do
   case "$1" in

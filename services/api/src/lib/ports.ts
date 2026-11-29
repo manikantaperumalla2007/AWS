@@ -20,7 +20,11 @@ import type {
   UserRecord,
 } from "@govagent/shared";
 
-/** Top-level job attributes the engine may change with updateJob. */
+/**
+ * Top-level job attributes the engine may change with updateJob. A key whose
+ * value is undefined is left as it is; null is stored. (stagesSent, lastStageAt,
+ * screenshots and single counters have their own atomic methods.)
+ */
 export type JobPatch = Partial<
   Pick<
     JobRecord,
@@ -31,7 +35,6 @@ export type JobPatch = Partial<
     | "sentAt"
     | "lastInstinctAt"
     | "lastUserAt"
-    | "lastStageAt"
     | "verifyingSince"
     | "counters"
     | "screenshotsAtDone"
@@ -42,6 +45,12 @@ export type JobPatch = Partial<
     | "pendingDecision"
   >
 >;
+
+/**
+ * Pseudo job id in govagent-job-events under which claimOnce keeps its markers.
+ * They are not job events: nothing may serve this id as a job or a job log.
+ */
+export const DEDUP_JOB_ID = "DEDUP";
 
 export class ConflictError extends Error {
   constructor(message: string) {
@@ -61,7 +70,10 @@ export interface Store {
   /** Creates the user. Throws ConflictError if userId exists. */
   putUser(user: UserRecord): Promise<void>;
   getUser(userId: string): Promise<UserRecord | null>;
-  /** Sets and removes profile fields in one update. Returns the updated user, or null if the user doesn't exist. */
+  /**
+   * Sets and removes profile fields in one update (a field in both is removed).
+   * Returns the updated user, or null if the user doesn't exist.
+   */
   patchProfile(userId: string, set: Record<string, string>, remove: string[]): Promise<UserRecord | null>;
 
   // --- conversations (govagent-conversations) ---
@@ -103,9 +115,9 @@ export interface Store {
    * and the job's status is not in it. Returns the job after the update.
    */
   updateJob(jobId: string, patch: JobPatch, at: string, expectStatus?: readonly JobStatus[]): Promise<JobRecord | null>;
-  /** Appends to screenshots (no duplicates needed). Returns the new screenshot count. */
+  /** Appends to screenshots (the same key twice is kept twice). Returns the new count, 0 if the job doesn't exist. */
   addScreenshot(jobId: string, s3Key: string, at: string): Promise<number>;
-  /** Atomically adds `by` (default 1) to counters[counter]. Returns the new value. */
+  /** Atomically adds `by` (default 1) to counters[counter]. Returns the new value. Throws if the job doesn't exist. */
   incrementCounter(jobId: string, counter: keyof JobCounters, at: string, by?: number): Promise<number>;
   /** Conditional: appends stage to stagesSent and sets lastStageAt = at, only if not already in stagesSent. */
   markStageSent(jobId: string, stage: Stage, at: string): Promise<boolean>;
@@ -128,8 +140,8 @@ export interface Store {
   /**
    * Conditional: records `key` the first time and returns true; returns false if it was
    * already recorded. Used so a redelivered SQS message or a duplicate async invoke is
-   * handled once (keys like "msg#<conversationId>#<sk>", "wa#<waMessageId>#<index>").
-   * Stored in govagent-job-events under jobId "DEDUP".
+   * handled once (keys "msg#<conversationId>#<sk>" and "wa#<waMessageId>#<part>").
+   * Stored in govagent-job-events under jobId DEDUP_JOB_ID, with sk = key.
    */
   claimOnce(key: string, at: string): Promise<boolean>;
 

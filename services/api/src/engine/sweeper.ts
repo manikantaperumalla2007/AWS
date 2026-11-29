@@ -39,10 +39,10 @@ async function checkActiveJob(deps: EngineDeps): Promise<void> {
   const job = await store.getJob(holder);
 
   if (!job || (job.status === "QUEUED" && msSince(deps, job.updatedAt) > STALE_QUEUED_LOCK_MS)) {
-    if ((await store.releaseLock(holder, isoNow(deps))) && job) {
-      await logEvent(deps, holder, "system", "LOCK_RELEASED", `Released a stale lock (job ${job.status})`, { stale: true });
+    if (await store.releaseLock(holder, isoNow(deps))) {
+      if (job) await logEvent(deps, holder, "system", "LOCK_RELEASED", `Released a stale lock (job ${job.status})`, { stale: true });
+      deps.log.warn("sweeper released a stale lock", { jobId: holder, status: job?.status ?? null });
     }
-    deps.log.warn("sweeper released a stale lock", { jobId: holder, status: job?.status ?? null });
     return;
   }
   if (isTerminal(job.status)) return releaseEnded(deps, job);

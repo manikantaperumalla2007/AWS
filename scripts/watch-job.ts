@@ -9,10 +9,12 @@
 // Events never hold filled messages or OTPs (docs/ENGINE.md), so they are
 // safe to show on a projector.
 
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { TERMINAL_JOB_STATUSES } from "@govagent/shared";
 import type { JobResponse } from "../services/api/src/lib/api-types.js";
 import { ApiError, createApiClient, type ApiClient } from "./lib/api-client.js";
+import { run } from "./lib/cli.js";
 import { loadLocalEnv } from "./lib/env-file.js";
 import { colourEnabled, formatEventLine, formatStatusChange, makePalette, type Palette } from "./lib/format.js";
 
@@ -66,7 +68,6 @@ class Watcher {
 }
 
 const isTerminal = (status: string) => (TERMINAL_JOB_STATUSES as readonly string[]).includes(status);
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -102,10 +103,4 @@ async function main(): Promise<void> {
   console.log(p.bold("Job ended."));
 }
 
-main().then(
-  () => process.exit(0),
-  (err: unknown) => {
-    console.error(`watch-job: ${(err as Error).message}`);
-    process.exit(1);
-  },
-);
+run("watch-job", main);

@@ -1,5 +1,6 @@
 import { LOCK_ITEM_ID, newSortKey, type JobEventRecord } from "@govagent/shared";
 import { describe, expect, it } from "vitest";
+import { DEDUP_JOB_ID } from "../../src/lib/ports.js";
 import { START, sampleJob, setup } from "./helpers.js";
 
 describe("GET /jobs/{jobId}", () => {
@@ -159,5 +160,35 @@ describe("GET /jobs/{jobId}/events", () => {
     }
     const big = await h.call("GET /jobs/{jobId}/events", { params: { jobId: "J7K2Q9" }, query: { after: "x".repeat(201) } });
     expect(big.status).toBe(400);
+  });
+});
+
+// Store.claimOnce keeps its idempotency markers in the job-events table under
+// the pseudo job id "DEDUP", which matches the job id pattern.
+describe("the DEDUP pseudo job", () => {
+  it("is not served as a job or as a job log", async () => {
+    const h = setup();
+    await h.store.claimOnce("wa#sim-01J#0", START.toISOString());
+    await h.store.createJob(sampleJob({ jobId: DEDUP_JOB_ID }));
+
+    const events = await h.call("GET /jobs/{jobId}/events", { params: { jobId: "DEDUP" } });
+    expect(events.status).toBe(404);
+    expect(events.body).toEqual({ error: "job not found" });
+    expect(events.raw).not.toContain("wa#");
+
+    const job = await h.call("GET /jobs/{jobId}", { params: { jobId: "DEDUP" } });
+    expect(job.status).toBe(404);
+    expect(job.body).toEqual({ error: "job not found" });
+  });
+
+  it("does not hide UNASSIGNED or a job id that only starts with DEDUP", async () => {
+    const h = setup();
+    await h.store.putEvent({ jobId: "UNASSIGNED", sk: newSortKey(START), from: "system", kind: "IGNORED", text: "x", meta: {} });
+    const unassigned = await h.call("GET /jobs/{jobId}/events", { params: { jobId: "UNASSIGNED" } });
+    expect(unassigned.status).toBe(200);
+    expect(unassigned.body.events).toHaveLength(1);
+
+    await h.store.createJob(sampleJob({ jobId: "DEDUPX" }));
+    expect((await h.call("GET /jobs/{jobId}", { params: { jobId: "DEDUPX" } })).status).toBe(200);
   });
 });

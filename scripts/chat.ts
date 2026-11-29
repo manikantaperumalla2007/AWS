@@ -28,6 +28,7 @@ import {
   type ChatSession,
   type WaitOptions,
 } from "./lib/chat-session.js";
+import { run, secondsOption } from "./lib/cli.js";
 import { loadLocalEnv, profileFromEnv } from "./lib/env-file.js";
 import { colourEnabled, formatEventLine, makePalette, oneLine, type Palette } from "./lib/format.js";
 import { LOCAL_ENV_FILE, SESSION_FILE } from "./lib/paths.js";
@@ -205,13 +206,6 @@ class Chat {
   }
 }
 
-function parseWait(raw: string | undefined): number {
-  if (raw === undefined) return DEFAULT_WAIT_S;
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) throw new Error(`--wait needs a positive number of seconds, got "${raw}"`);
-  return n;
-}
-
 async function nonInteractive(chat: Chat, says: string[], waitS: number, p: Palette): Promise<void> {
   const wait = (extra: Pick<WaitOptions, "settled"> = {}) =>
     waitForReplies(() => chat.poll(), { waitMs: waitS * 1000, quietMs: QUIET_MS, pollMs: POLL_MS, ...extra });
@@ -303,7 +297,7 @@ async function main(): Promise<void> {
     },
   });
   if (values.help) return console.log(USAGE);
-  const waitS = parseWait(values.wait);
+  const waitS = secondsOption("--wait", values.wait) ?? DEFAULT_WAIT_S;
   const p = makePalette(colourEnabled());
 
   const envPath = values["profile-file"] ?? LOCAL_ENV_FILE;
@@ -321,10 +315,4 @@ async function main(): Promise<void> {
   else await repl(chat, p);
 }
 
-main().then(
-  () => process.exit(0),
-  (err: unknown) => {
-    console.error(`chat: ${(err as Error).message}`);
-    process.exit(1);
-  },
-);
+run("chat", main);

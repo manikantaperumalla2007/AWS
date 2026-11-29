@@ -35,7 +35,7 @@ const throttled = () => Object.assign(new Error("slow down"), { name: "Provision
 const BARE_OK = new Set([
   "SET", "REMOVE", "AND", "OR", "NOT", "IN",
   "attribute_exists", "attribute_not_exists", "if_not_exists", "list_append", "contains",
-  "userId", "conversationId", "jobId", "siteId",
+  "userId", "conversationId", "jobId", "siteId", "sk",
 ]);
 
 /** DynamoDB rejects undeclared and unused placeholders; check both, plus bare attribute names. */
@@ -548,6 +548,20 @@ describe("job events", () => {
   });
 });
 
+describe("idempotency", () => {
+  it("claimOnce puts a marker under the DEDUP pseudo job, only if that key has none yet", async () => {
+    const { store, input } = fake({}, conditionFailed());
+    expect(await store.claimOnce("wa#ABC#0", AT)).toBe(true);
+    expect(input(0, PutCommand)).toEqual({
+      TableName: "t-job-events",
+      Item: { jobId: "DEDUP", sk: "wa#ABC#0", at: AT },
+      ConditionExpression: "attribute_not_exists(sk)",
+    });
+    expect(await store.claimOnce("wa#ABC#0", AT)).toBe(false);
+    await expect(fake(throttled()).store.claimOnce("wa#ABC#0", AT)).rejects.toThrow("slow down");
+  });
+});
+
 describe("sites", () => {
   const site: SiteEntry = {
     siteId: "elec_x",
@@ -631,34 +645,5 @@ describe("default client", () => {
     const store = new DynamoStore(tables);
     const doc = (store as unknown as { doc: DynamoDBDocumentClient }).doc;
     expect(doc.config.translateConfig?.marshallOptions?.removeUndefinedValues).toBe(true);
-  });
-});
-
-describe("DynamoStore.claimOnce", () => {
-  it("puts a marker under the DEDUP pseudo job with a not-exists condition, false when it already exists", async () => {
-    const { ConditionalCheckFailedException } = await import("@aws-sdk/client-dynamodb");
-    const { PutCommand } = await import("@aws-sdk/lib-dynamodb");
-    const { DynamoStore } = await import("../src/lib/store-dynamo.js");
-    const sent: unknown[] = [];
-    let fail = false;
-    const doc = {
-      send: async (cmd: unknown) => {
-        sent.push(cmd);
-        if (fail) throw new ConditionalCheckFailedException({ message: "exists", $metadata: {} });
-        return {};
-      },
-    };
-    const tables = { users: "u", conversations: "c", messages: "m", jobs: "j", jobEvents: "e", sites: "s" };
-    const store = new DynamoStore(tables, doc as never);
-    expect(await store.claimOnce("wa#ABC#0", "2026-11-29T00:00:00.000Z")).toBe(true);
-    const cmd = sent[0] as InstanceType<typeof PutCommand>;
-    expect(cmd).toBeInstanceOf(PutCommand);
-    expect(cmd.input).toMatchObject({
-      TableName: "e",
-      Item: { jobId: "DEDUP", sk: "wa#ABC#0" },
-      ConditionExpression: "attribute_not_exists(sk)",
-    });
-    fail = true;
-    expect(await store.claimOnce("wa#ABC#0", "2026-11-29T00:00:01.000Z")).toBe(false);
   });
 });

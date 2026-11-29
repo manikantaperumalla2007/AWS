@@ -63,7 +63,7 @@ export async function readEnvFile(path: string): Promise<Record<string, string> 
   return parseEnvFile(text, path);
 }
 
-export interface EnvProfile {
+interface EnvProfile {
   /** PROFILE_FULL_NAME=x -> { full_name: "x" }. Empty values are left out. */
   profile: Record<string, string>;
   /** Variables left out because they name a vault-only ID field (never stored, PRD Section 7). */

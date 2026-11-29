@@ -17,7 +17,9 @@ import {
   QueryCommand,
   ScanCommand,
   UpdateCommand,
+  type PutCommandInput,
   type QueryCommandInput,
+  type UpdateCommandInput,
 } from "@aws-sdk/lib-dynamodb";
 import {
   LOCK_ITEM_ID,
@@ -35,12 +37,10 @@ import {
   type UserRecord,
 } from "@govagent/shared";
 import type { TableNames } from "./config.js";
-import { ConflictError, type JobPatch, type Store } from "./ports.js";
+import { ConflictError, DEDUP_JOB_ID, type JobPatch, type Store } from "./ports.js";
 
 /** GSI on govagent-jobs: PK status, SK createdAt. */
-export const JOBS_BY_STATUS_INDEX = "byStatus";
-/** Pseudo job id in govagent-job-events holding idempotency markers (claimOnce). */
-export const DEDUP_JOB_ID = "DEDUP";
+const JOBS_BY_STATUS_INDEX = "byStatus";
 
 type Item = Record<string, unknown>;
 
@@ -48,16 +48,12 @@ type Item = Record<string, unknown>;
 const names = (...attrs: string[]): Record<string, string> =>
   Object.fromEntries(attrs.map((a) => [`#${a}`, a]));
 
-function isConditionFailure(err: unknown): boolean {
-  return (err as { name?: unknown } | null)?.name === "ConditionalCheckFailedException";
-}
-
 /** Awaits a conditional write; null when its condition failed, other errors rethrown. */
 async function unlessConditionFails<T>(request: Promise<T>): Promise<T | null> {
   try {
     return await request;
   } catch (err) {
-    if (isConditionFailure(err)) return null;
+    if ((err as { name?: unknown } | null)?.name === "ConditionalCheckFailedException") return null;
     throw err;
   }
 }
@@ -72,7 +68,6 @@ function setClauses(
   exprNames: Record<string, string>,
   exprValues: Record<string, unknown>,
   tag: (attr: string, i: number) => string,
-  render: (attr: string, name: string, value: string) => string = (_a, n, v) => `${n} = ${v}`,
 ): string[] {
   const clauses: string[] = [];
   for (const [attr, value] of Object.entries(attrs)) {
@@ -80,7 +75,7 @@ function setClauses(
     const t = tag(attr, clauses.length);
     exprNames[`#${t}`] = attr;
     exprValues[`:${t}`] = value;
-    clauses.push(render(attr, `#${t}`, `:${t}`));
+    clauses.push(`#${t} = :${t}`);
   }
   return clauses;
 }
@@ -98,6 +93,19 @@ export class DynamoStore implements Store {
   private async get(table: string, key: Item): Promise<Item | null> {
     const out = await this.doc.send(new GetCommand({ TableName: table, Key: key, ConsistentRead: true }));
     return out.Item ?? null;
+  }
+
+  /** PutItem that never replaces: false when an item with this `keyAttr` value is already there. */
+  private async putNew(table: string, item: NonNullable<PutCommandInput["Item"]>, keyAttr: string): Promise<boolean> {
+    const out = await unlessConditionFails(
+      this.doc.send(new PutCommand({ TableName: table, Item: item, ConditionExpression: `attribute_not_exists(${keyAttr})` })),
+    );
+    return out !== null;
+  }
+
+  /** UpdateItem; null when its ConditionExpression fails. */
+  private update(input: UpdateCommandInput) {
+    return unlessConditionFails(this.doc.send(new UpdateCommand(input)));
   }
 
   /** Follows LastEvaluatedKey until `limit` items are collected or the query is exhausted. */
@@ -144,12 +152,7 @@ export class DynamoStore implements Store {
   // --- users ---
 
   async putUser(user: UserRecord): Promise<void> {
-    const done = await unlessConditionFails(
-      this.doc.send(
-        new PutCommand({ TableName: this.tables.users, Item: user, ConditionExpression: "attribute_not_exists(userId)" }),
-      ),
-    );
-    if (!done) throw new ConflictError(`user ${user.userId} exists`);
+    if (!(await this.putNew(this.tables.users, user, "userId"))) throw new ConflictError(`user ${user.userId} exists`);
   }
 
   async getUser(userId: string): Promise<UserRecord | null> {
@@ -181,35 +184,24 @@ export class DynamoStore implements Store {
       .filter(Boolean)
       .join(" ");
 
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.users,
-          Key: { userId },
-          UpdateExpression: update,
-          ConditionExpression: "attribute_exists(userId)",
-          ExpressionAttributeNames: exprNames,
-          ...(setParts.length ? { ExpressionAttributeValues: exprValues } : {}),
-          ReturnValues: "ALL_NEW",
-        }),
-      ),
-    );
+    const out = await this.update({
+      TableName: this.tables.users,
+      Key: { userId },
+      UpdateExpression: update,
+      ConditionExpression: "attribute_exists(userId)",
+      ExpressionAttributeNames: exprNames,
+      ...(setParts.length ? { ExpressionAttributeValues: exprValues } : {}),
+      ReturnValues: "ALL_NEW",
+    });
     return (out?.Attributes as UserRecord | undefined) ?? null;
   }
 
   // --- conversations ---
 
   async putConversation(conversation: ConversationRecord): Promise<void> {
-    const done = await unlessConditionFails(
-      this.doc.send(
-        new PutCommand({
-          TableName: this.tables.conversations,
-          Item: conversation,
-          ConditionExpression: "attribute_not_exists(conversationId)",
-        }),
-      ),
-    );
-    if (!done) throw new ConflictError(`conversation ${conversation.conversationId} exists`);
+    if (!(await this.putNew(this.tables.conversations, conversation, "conversationId"))) {
+      throw new ConflictError(`conversation ${conversation.conversationId} exists`);
+    }
   }
 
   async getConversation(conversationId: string): Promise<ConversationRecord | null> {
@@ -218,49 +210,36 @@ export class DynamoStore implements Store {
 
   async setConversationLanguage(conversationId: string, language: Language, at: string): Promise<void> {
     // Conditional so a missing conversation is a no-op, not a new stub item.
-    await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.conversations,
-          Key: { conversationId },
-          UpdateExpression: "SET #language = :language, #updatedAt = :at",
-          ConditionExpression: "attribute_exists(conversationId)",
-          ExpressionAttributeNames: names("language", "updatedAt"),
-          ExpressionAttributeValues: { ":language": language, ":at": at },
-        }),
-      ),
-    );
+    await this.update({
+      TableName: this.tables.conversations,
+      Key: { conversationId },
+      UpdateExpression: "SET #language = :language, #updatedAt = :at",
+      ConditionExpression: "attribute_exists(conversationId)",
+      ExpressionAttributeNames: names("language", "updatedAt"),
+      ExpressionAttributeValues: { ":language": language, ":at": at },
+    });
   }
 
   async touchConversation(conversationId: string, at: string): Promise<void> {
-    await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.conversations,
-          Key: { conversationId },
-          UpdateExpression: "SET #updatedAt = :at",
-          ConditionExpression: "attribute_exists(conversationId)",
-          ExpressionAttributeNames: names("updatedAt"),
-          ExpressionAttributeValues: { ":at": at },
-        }),
-      ),
-    );
+    await this.update({
+      TableName: this.tables.conversations,
+      Key: { conversationId },
+      UpdateExpression: "SET #updatedAt = :at",
+      ConditionExpression: "attribute_exists(conversationId)",
+      ExpressionAttributeNames: names("updatedAt"),
+      ExpressionAttributeValues: { ":at": at },
+    });
   }
 
   async claimConversation(conversationId: string, jobId: string, at: string): Promise<boolean> {
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.conversations,
-          Key: { conversationId },
-          UpdateExpression: "SET #activeJobId = :jobId, #updatedAt = :at",
-          ConditionExpression:
-            "attribute_exists(conversationId) AND (attribute_not_exists(#activeJobId) OR #activeJobId = :null)",
-          ExpressionAttributeNames: names("activeJobId", "updatedAt"),
-          ExpressionAttributeValues: { ":jobId": jobId, ":at": at, ":null": null },
-        }),
-      ),
-    );
+    const out = await this.update({
+      TableName: this.tables.conversations,
+      Key: { conversationId },
+      UpdateExpression: "SET #activeJobId = :jobId, #updatedAt = :at",
+      ConditionExpression: "attribute_exists(conversationId) AND (attribute_not_exists(#activeJobId) OR #activeJobId = :null)",
+      ExpressionAttributeNames: names("activeJobId", "updatedAt"),
+      ExpressionAttributeValues: { ":jobId": jobId, ":at": at, ":null": null },
+    });
     return out !== null;
   }
 
@@ -271,23 +250,19 @@ export class DynamoStore implements Store {
     at: string,
   ): Promise<boolean> {
     const withContext = contextStartSk !== undefined;
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.conversations,
-          Key: { conversationId },
-          UpdateExpression: `SET #activeJobId = :null, #updatedAt = :at${withContext ? ", #contextStartSk = :contextStartSk" : ""}`,
-          ConditionExpression: "#activeJobId = :jobId",
-          ExpressionAttributeNames: names("activeJobId", "updatedAt", ...(withContext ? ["contextStartSk"] : [])),
-          ExpressionAttributeValues: {
-            ":jobId": jobId,
-            ":at": at,
-            ":null": null,
-            ...(withContext ? { ":contextStartSk": contextStartSk } : {}),
-          },
-        }),
-      ),
-    );
+    const out = await this.update({
+      TableName: this.tables.conversations,
+      Key: { conversationId },
+      UpdateExpression: `SET #activeJobId = :null, #updatedAt = :at${withContext ? ", #contextStartSk = :contextStartSk" : ""}`,
+      ConditionExpression: "#activeJobId = :jobId",
+      ExpressionAttributeNames: names("activeJobId", "updatedAt", ...(withContext ? ["contextStartSk"] : [])),
+      ExpressionAttributeValues: {
+        ":jobId": jobId,
+        ":at": at,
+        ":null": null,
+        ...(withContext ? { ":contextStartSk": contextStartSk } : {}),
+      },
+    });
     return out !== null;
   }
 
@@ -320,12 +295,7 @@ export class DynamoStore implements Store {
   // --- jobs ---
 
   async createJob(job: JobRecord): Promise<boolean> {
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new PutCommand({ TableName: this.tables.jobs, Item: job, ConditionExpression: "attribute_not_exists(jobId)" }),
-      ),
-    );
-    return out !== null;
+    return this.putNew(this.tables.jobs, job, "jobId");
   }
 
   async getJob(jobId: string): Promise<JobRecord | null> {
@@ -359,73 +329,57 @@ export class DynamoStore implements Store {
       condition += ` AND #status IN (${allowed.join(", ")})`;
     }
 
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.jobs,
-          Key: { jobId },
-          UpdateExpression: `SET ${sets.join(", ")}`,
-          ConditionExpression: condition,
-          ExpressionAttributeNames: exprNames,
-          ExpressionAttributeValues: exprValues,
-          ReturnValues: "ALL_NEW",
-        }),
-      ),
-    );
+    const out = await this.update({
+      TableName: this.tables.jobs,
+      Key: { jobId },
+      UpdateExpression: `SET ${sets.join(", ")}`,
+      ConditionExpression: condition,
+      ExpressionAttributeNames: exprNames,
+      ExpressionAttributeValues: exprValues,
+      ReturnValues: "ALL_NEW",
+    });
     return (out?.Attributes as JobRecord | undefined) ?? null;
   }
 
   async addScreenshot(jobId: string, s3Key: string, at: string): Promise<number> {
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.jobs,
-          Key: { jobId },
-          UpdateExpression: "SET #screenshots = list_append(if_not_exists(#screenshots, :empty), :keys), #updatedAt = :at",
-          ConditionExpression: "attribute_exists(jobId)",
-          ExpressionAttributeNames: names("screenshots", "updatedAt"),
-          ExpressionAttributeValues: { ":empty": [], ":keys": [s3Key], ":at": at },
-          ReturnValues: "UPDATED_NEW",
-        }),
-      ),
-    );
+    const out = await this.update({
+      TableName: this.tables.jobs,
+      Key: { jobId },
+      UpdateExpression: "SET #screenshots = list_append(if_not_exists(#screenshots, :empty), :keys), #updatedAt = :at",
+      ConditionExpression: "attribute_exists(jobId)",
+      ExpressionAttributeNames: names("screenshots", "updatedAt"),
+      ExpressionAttributeValues: { ":empty": [], ":keys": [s3Key], ":at": at },
+      ReturnValues: "UPDATED_NEW",
+    });
     const screenshots = out?.Attributes?.["screenshots"];
     return Array.isArray(screenshots) ? screenshots.length : 0;
   }
 
   async incrementCounter(jobId: string, counter: keyof JobCounters, at: string, by = 1): Promise<number> {
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.jobs,
-          Key: { jobId },
-          UpdateExpression: "SET #counters.#c = if_not_exists(#counters.#c, :zero) + :by, #updatedAt = :at",
-          ConditionExpression: "attribute_exists(jobId)",
-          ExpressionAttributeNames: { ...names("counters", "updatedAt"), "#c": counter },
-          ExpressionAttributeValues: { ":zero": 0, ":by": by, ":at": at },
-          ReturnValues: "UPDATED_NEW",
-        }),
-      ),
-    );
+    const out = await this.update({
+      TableName: this.tables.jobs,
+      Key: { jobId },
+      UpdateExpression: "SET #counters.#c = if_not_exists(#counters.#c, :zero) + :by, #updatedAt = :at",
+      ConditionExpression: "attribute_exists(jobId)",
+      ExpressionAttributeNames: { ...names("counters", "updatedAt"), "#c": counter },
+      ExpressionAttributeValues: { ":zero": 0, ":by": by, ":at": at },
+      ReturnValues: "UPDATED_NEW",
+    });
     if (!out) throw new Error(`job ${jobId} not found`);
     const counters = out.Attributes?.["counters"] as Partial<JobCounters> | undefined;
     return Number(counters?.[counter] ?? 0);
   }
 
   async markStageSent(jobId: string, stage: Stage, at: string): Promise<boolean> {
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.jobs,
-          Key: { jobId },
-          UpdateExpression:
-            "SET #stagesSent = list_append(if_not_exists(#stagesSent, :empty), :stageList), #lastStageAt = :at, #updatedAt = :at",
-          ConditionExpression: "attribute_exists(jobId) AND NOT contains(#stagesSent, :stage)",
-          ExpressionAttributeNames: names("stagesSent", "lastStageAt", "updatedAt"),
-          ExpressionAttributeValues: { ":empty": [], ":stageList": [stage], ":stage": stage, ":at": at },
-        }),
-      ),
-    );
+    const out = await this.update({
+      TableName: this.tables.jobs,
+      Key: { jobId },
+      UpdateExpression:
+        "SET #stagesSent = list_append(if_not_exists(#stagesSent, :empty), :stageList), #lastStageAt = :at, #updatedAt = :at",
+      ConditionExpression: "attribute_exists(jobId) AND NOT contains(#stagesSent, :stage)",
+      ExpressionAttributeNames: names("stagesSent", "lastStageAt", "updatedAt"),
+      ExpressionAttributeValues: { ":empty": [], ":stageList": [stage], ":stage": stage, ":at": at },
+    });
     return out !== null;
   }
 
@@ -457,34 +411,26 @@ export class DynamoStore implements Store {
 
   async acquireLock(jobId: string, at: string): Promise<boolean> {
     // UpdateItem creates the lock item on first use.
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.jobs,
-          Key: { jobId: LOCK_ITEM_ID },
-          UpdateExpression: "SET #activeJobId = :jobId, #updatedAt = :at",
-          ConditionExpression: "attribute_not_exists(#activeJobId) OR #activeJobId = :null",
-          ExpressionAttributeNames: names("activeJobId", "updatedAt"),
-          ExpressionAttributeValues: { ":jobId": jobId, ":at": at, ":null": null },
-        }),
-      ),
-    );
+    const out = await this.update({
+      TableName: this.tables.jobs,
+      Key: { jobId: LOCK_ITEM_ID },
+      UpdateExpression: "SET #activeJobId = :jobId, #updatedAt = :at",
+      ConditionExpression: "attribute_not_exists(#activeJobId) OR #activeJobId = :null",
+      ExpressionAttributeNames: names("activeJobId", "updatedAt"),
+      ExpressionAttributeValues: { ":jobId": jobId, ":at": at, ":null": null },
+    });
     return out !== null;
   }
 
   async releaseLock(jobId: string, at: string): Promise<boolean> {
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.jobs,
-          Key: { jobId: LOCK_ITEM_ID },
-          UpdateExpression: "SET #activeJobId = :null, #updatedAt = :at",
-          ConditionExpression: "#activeJobId = :jobId",
-          ExpressionAttributeNames: names("activeJobId", "updatedAt"),
-          ExpressionAttributeValues: { ":jobId": jobId, ":at": at, ":null": null },
-        }),
-      ),
-    );
+    const out = await this.update({
+      TableName: this.tables.jobs,
+      Key: { jobId: LOCK_ITEM_ID },
+      UpdateExpression: "SET #activeJobId = :null, #updatedAt = :at",
+      ConditionExpression: "#activeJobId = :jobId",
+      ExpressionAttributeNames: names("activeJobId", "updatedAt"),
+      ExpressionAttributeValues: { ":jobId": jobId, ":at": at, ":null": null },
+    });
     return out !== null;
   }
 
@@ -502,16 +448,8 @@ export class DynamoStore implements Store {
   // --- idempotency ---
 
   async claimOnce(key: string, at: string): Promise<boolean> {
-    const out = await unlessConditionFails(
-      this.doc.send(
-        new PutCommand({
-          TableName: this.tables.jobEvents,
-          Item: { jobId: DEDUP_JOB_ID, sk: key, at },
-          ConditionExpression: "attribute_not_exists(sk)",
-        }),
-      ),
-    );
-    return out !== null;
+    // All markers share one partition, so "no item with this sk" is the test.
+    return this.putNew(this.tables.jobEvents, { jobId: DEDUP_JOB_ID, sk: key, at }, "sk");
   }
 
   // --- sites ---
@@ -536,17 +474,16 @@ export class DynamoStore implements Store {
   async putSite(site: SiteEntry): Promise<void> {
     // UpdateItem instead of PutItem so improvisations logged by past jobs survive a re-seed.
     // A SiteRecord passed in only supplies improvisations if the site has none yet.
-    // Indexed placeholders: SiteEntry keys contain underscores (task_types...).
-    const { siteId, ...attrs } = site as SiteRecord;
+    // Indexed placeholders: the attribute names come from the entry, not from a fixed list.
+    const { siteId, improvisations, ...attrs } = site as SiteRecord;
     const exprNames: Record<string, string> = {};
     const exprValues: Record<string, unknown> = {};
-    const sets = setClauses(
-      attrs,
-      exprNames,
-      exprValues,
-      (_attr, i) => `a${i}`,
-      (attr, n, v) => (attr === "improvisations" ? `${n} = if_not_exists(${n}, ${v})` : `${n} = ${v}`),
-    );
+    const sets = setClauses(attrs, exprNames, exprValues, (_attr, i) => `a${i}`);
+    if (improvisations !== undefined) {
+      exprNames["#improvisations"] = "improvisations";
+      exprValues[":improvisations"] = improvisations;
+      sets.push("#improvisations = if_not_exists(#improvisations, :improvisations)");
+    }
     await this.doc.send(
       new UpdateCommand({
         TableName: this.tables.sites,
@@ -559,17 +496,13 @@ export class DynamoStore implements Store {
   }
 
   async appendImprovisation(siteId: string, improvisation: Improvisation): Promise<void> {
-    await unlessConditionFails(
-      this.doc.send(
-        new UpdateCommand({
-          TableName: this.tables.sites,
-          Key: { siteId },
-          UpdateExpression: "SET #improvisations = list_append(if_not_exists(#improvisations, :empty), :items)",
-          ConditionExpression: "attribute_exists(siteId)",
-          ExpressionAttributeNames: names("improvisations"),
-          ExpressionAttributeValues: { ":empty": [], ":items": [improvisation] },
-        }),
-      ),
-    );
+    await this.update({
+      TableName: this.tables.sites,
+      Key: { siteId },
+      UpdateExpression: "SET #improvisations = list_append(if_not_exists(#improvisations, :empty), :items)",
+      ConditionExpression: "attribute_exists(siteId)",
+      ExpressionAttributeNames: names("improvisations"),
+      ExpressionAttributeValues: { ":empty": [], ":items": [improvisation] },
+    });
   }
 }

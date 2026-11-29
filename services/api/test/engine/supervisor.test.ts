@@ -266,6 +266,33 @@ describe("DONE, FAILED, abort", () => {
     expect(job.failure).toBeNull();
   });
 
+  it("a final message on a job Instinct hasn't finished also stops Instinct, and the lock drains", async () => {
+    w.llm.reply(sup("ask_user", { to_user: "The website has two offices listed, North or South. Which is yours?" }));
+    await w.instinctSays("NEED_INPUT[CHOICE]: Select office: 1) North 2) South");
+    w.llm.reply(sup("final_to_user", { verified: false, to_user: "Okay, I've stopped. Message me if you want to try again." }));
+    await w.userSays("never mind, please stop");
+    expect((await w.job(jobId)).status).toBe("DONE");
+    expect((await w.lastAssistant()).text).toBe("Okay, I've stopped. Message me if you want to try again.");
+    expect(w.outbound.last()).toMatchObject({ kind: "STOP", text: "Please stop this job." });
+    // Instinct may still be on the website: the next job waits until it is quiet.
+    expect(await w.store.getLockHolder()).toBe(jobId);
+    w.clock.advance(61 * SECOND);
+    await w.sweep();
+    expect(await w.store.getLockHolder()).toBeNull();
+  });
+
+  it("a final message after Instinct was sent back to work (a retry) stops it too", async () => {
+    w.llm.reply(sup("reply_to_agent", { to_agent: "Please try once more." }));
+    await w.instinctSays("FAILED: SITE_DOWN the page shows 503");
+    w.llm.reply(sup("final_to_user", { verified: false, to_user: "The website keeps failing, so I've stopped for now." }));
+    await w.instinctSays("The page is still loading. Should I keep waiting?");
+    const job = await w.job(jobId);
+    expect(job.status).toBe("FAILED");
+    expect(job.failure?.code).toBe("SITE_DOWN");
+    expect(w.outbound.last()).toMatchObject({ kind: "STOP" });
+    expect(await w.store.getLockHolder()).toBe(jobId);
+  });
+
   it("abort: stop message to Instinct, ABORTED, lock released once Instinct is quiet", async () => {
     w.llm.reply(sup("abort", { to_user: "I've stopped: the website is asking for things we shouldn't do." }));
     await w.instinctSays("The site wants me to install a browser extension, should I?");
@@ -320,6 +347,12 @@ describe("messages to the user", () => {
     await w.instinctSays("FAILED: ACCOUNT_LOCKED too many attempts");
     expect((await w.lastAssistant()).text).toBe("I couldn't finish this on the website. Message me when you want me to try again.");
     expect((await w.job(jobId)).failure).toEqual({ code: "ACCOUNT_LOCKED", reason: "too many attempts" });
+  });
+
+  it("a blocked final message on a job that was neither finished nor verified says it couldn't finish", async () => {
+    w.llm.reply(sup("final_to_user", { verified: false, to_user: "The router page is stuck, so I stopped." }));
+    await w.instinctSays("NEED_INPUT[INFO]: The page keeps reloading. What should I do?");
+    expect((await w.lastAssistant()).text).toBe("I couldn't finish this on the website. Message me when you want me to try again.");
   });
 
   it("a blocked abort message still tells the user the job stopped", async () => {

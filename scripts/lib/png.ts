@@ -49,16 +49,19 @@ const BAND: Record<string, Rgb> = {
   captcha: [230, 140, 30],
 };
 
+const WIDTH = 320;
+const HEIGHT = 200;
+
 /**
  * A 320x200 stand-in screenshot: light page, dark header bar and a coloured
  * band whose colour depends on the label.
  */
-export function simulatedScreenshot(label: string, width = 320, height = 200): Buffer {
+export function simulatedScreenshot(label: string): Buffer {
   const band = BAND[label] ?? [120, 120, 120];
-  const rgb = new Uint8Array(width * height * 3);
-  for (let y = 0; y < height; y++) {
-    const colour: Rgb = y < height * 0.12 ? [40, 44, 52] : y > height * 0.4 && y < height * 0.6 ? band : [245, 246, 248];
-    for (let x = 0; x < width; x++) rgb.set(colour, (y * width + x) * 3);
+  const rgb = new Uint8Array(WIDTH * HEIGHT * 3);
+  for (let y = 0; y < HEIGHT; y++) {
+    const colour: Rgb = y < HEIGHT * 0.12 ? [40, 44, 52] : y > HEIGHT * 0.4 && y < HEIGHT * 0.6 ? band : [245, 246, 248];
+    for (let x = 0; x < WIDTH; x++) rgb.set(colour, (y * WIDTH + x) * 3);
   }
-  return encodePng(width, height, rgb);
+  return encodePng(WIDTH, HEIGHT, rgb);
 }

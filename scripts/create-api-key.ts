@@ -12,12 +12,14 @@ import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import { GetParameterCommand, PutParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { SSM_PARAMS } from "../services/api/src/lib/config.js";
+import { run } from "./lib/cli.js";
 import { loadLocalEnv } from "./lib/env-file.js";
 import { awsRegion } from "./lib/stack.js";
 
 const NAME = SSM_PARAMS.apiKey;
 
-async function exists(ssm: SSMClient): Promise<number | null> {
+/** Version of the existing parameter, or null if there is none. */
+async function currentVersion(ssm: SSMClient): Promise<number | null> {
   try {
     // No decryption: only checking that it's there.
     const res = await ssm.send(new GetParameterCommand({ Name: NAME, WithDecryption: false }));
@@ -37,7 +39,7 @@ async function main(): Promise<void> {
   const ssm = new SSMClient({ region });
   const where = `SSM Parameter Store, ${region}: ${NAME} (Systems Manager > Parameter Store > ${NAME} > Show decrypted value)`;
 
-  const version = await exists(ssm);
+  const version = await currentVersion(ssm);
   if (version !== null && !values.rotate) {
     console.log(`${NAME} already exists (version ${version}); nothing changed. Pass --rotate to replace it.`);
     console.log(`Find it in ${where}`);
@@ -68,10 +70,4 @@ async function main(): Promise<void> {
   if (values.print) console.log(`API key: ${value}`);
 }
 
-main().then(
-  () => process.exit(0),
-  (err: unknown) => {
-    console.error(`create-api-key: ${(err as Error).message}`);
-    process.exit(1);
-  },
-);
+run("create-api-key", main);

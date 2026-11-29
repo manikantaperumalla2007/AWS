@@ -16,9 +16,21 @@ import type {
   Stage,
   UserRecord,
 } from "@govagent/shared";
-import { ConflictError, type JobPatch, type Store } from "./ports.js";
+import { ConflictError, DEDUP_JOB_ID, type JobPatch, type Store } from "./ports.js";
 
 const copy = <T>(v: T): T => structuredClone(v);
+
+/** DynamoDB never writes undefined: an update leaves such an attribute as it was. */
+const defined = <T extends object>(attrs: T): Partial<T> =>
+  Object.fromEntries(Object.entries(attrs).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+/** A put on a "<pk> + sk" table: replaces the item with the same sk, keeps the list ascending. */
+function putBySk<T extends { sk: string }>(list: T[], item: T): void {
+  const i = list.findIndex((x) => x.sk === item.sk);
+  if (i >= 0) list[i] = copy(item);
+  else list.push(copy(item));
+  list.sort((a, b) => (a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : 0));
+}
 
 export class MemoryStore implements Store {
   readonly users = new Map<string, UserRecord>();
@@ -86,10 +98,7 @@ export class MemoryStore implements Store {
   // --- messages ---
   async putMessage(m: MessageRecord): Promise<void> {
     const list = this.messages.get(m.conversationId) ?? [];
-    const i = list.findIndex((x) => x.sk === m.sk);
-    if (i >= 0) list[i] = copy(m);
-    else list.push(copy(m));
-    list.sort((a, b) => (a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : 0));
+    putBySk(list, m);
     this.messages.set(m.conversationId, list);
   }
   async getMessage(conversationId: string, sk: string): Promise<MessageRecord | null> {
@@ -128,7 +137,7 @@ export class MemoryStore implements Store {
     const j = this.jobs.get(jobId);
     if (!j) return null;
     if (expectStatus && !expectStatus.includes(j.status)) return null;
-    Object.assign(j, copy(patch), { updatedAt: at });
+    Object.assign(j, copy(defined(patch)), { updatedAt: at });
     return copy(j);
   }
   async addScreenshot(jobId: string, s3Key: string, at: string): Promise<number> {
@@ -179,8 +188,7 @@ export class MemoryStore implements Store {
   // --- events ---
   async putEvent(e: JobEventRecord): Promise<void> {
     const list = this.events.get(e.jobId) ?? [];
-    list.push(copy(e));
-    list.sort((a, b) => (a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : 0));
+    putBySk(list, e);
     this.events.set(e.jobId, list);
   }
   async listEvents(jobId: string, opts: { afterSk?: string; limit?: number } = {}): Promise<JobEventRecord[]> {
@@ -191,10 +199,12 @@ export class MemoryStore implements Store {
   }
 
   // --- idempotency ---
-  readonly claimed = new Set<string>();
-  async claimOnce(key: string, _at: string): Promise<boolean> {
-    if (this.claimed.has(key)) return false;
-    this.claimed.add(key);
+  // Markers share the job-events table, as in DynamoDB: listEvents(DEDUP_JOB_ID) returns them.
+  async claimOnce(key: string, at: string): Promise<boolean> {
+    const markers = this.events.get(DEDUP_JOB_ID) ?? [];
+    if (markers.some((m) => m.sk === key)) return false;
+    putBySk(markers, { jobId: DEDUP_JOB_ID, sk: key, at } as unknown as JobEventRecord);
+    this.events.set(DEDUP_JOB_ID, markers);
     return true;
   }
 
@@ -207,8 +217,13 @@ export class MemoryStore implements Store {
     return s ? copy(s) : null;
   }
   async putSite(site: SiteEntry): Promise<void> {
+    // An update, not a replace: attributes the entry doesn't give stay, and so do improvisations.
     const existing = this.sites.get(site.siteId);
-    this.sites.set(site.siteId, { ...copy(site), ...(existing?.improvisations ? { improvisations: existing.improvisations } : {}) });
+    this.sites.set(site.siteId, {
+      ...existing,
+      ...copy(defined(site)),
+      ...(existing?.improvisations ? { improvisations: existing.improvisations } : {}),
+    } as SiteRecord);
   }
   async appendImprovisation(siteId: string, imp: Improvisation): Promise<void> {
     const s = this.sites.get(siteId);
