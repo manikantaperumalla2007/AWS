@@ -128,3 +128,9 @@ Fixes: all findings fixed in two parts (commits 578c28f and d1bca6c), each with 
 Redeployed 2026-11-29 15:48 UTC (93 s). Verified on AWS: process/inbound timeouts 240 s; the bridge instance is still Online, can no longer read /govagent/api-key (AccessDenied) and can still read /govagent/instinct-jid; a chat message goes through the deployed API and process Lambda, failing only on the missing Gemini key as expected.
 
 Also drafted `docs/instinct-context.md`: the one-time message to send Instinct (reply protocol + 7 capability questions). Open question 2 is answered by it: the file didn't exist, so it was written.
+
+## WhatsApp bridge linked (2026-11-29 17:17 UTC)
+
+- Instinct JID `16506401551@s.whatsapp.net` (stack context `instinctJid`). Linked account: the user's number ending 6561, stored only in SSM `/govagent/bridge-phone` (not in the repo). The user chose this number knowing a secondary number carries less ban risk.
+- `scripts/deploy-bridge.sh --pair-phone ...` built and started the bridge; pairing code entered on the phone; logs show `WhatsApp connected` and `outbound running` (one 515 reconnect right after pairing is normal).
+- Next: the user sends `docs/instinct-context.md` to Instinct from the phone and reports the 7 answers; the bridge's receive path is confirmed by the inbound log.
