@@ -88,7 +88,10 @@ const API_ROUTES: ReadonlyArray<readonly [apigwv2.HttpMethod, string]> = [
   [apigwv2.HttpMethod.GET, "/jobs/{jobId}/events"],
 ];
 
-/** esbuild runs locally (no Docker). ESM output needs `require` shimmed for CommonJS deps; the SDK is bundled so its version is the one we test with. */
+/**
+ * esbuild runs locally (no Docker). ESM output needs `require` shimmed for
+ * CommonJS deps; the AWS SDK is bundled so Lambda runs the version we test with.
+ */
 const BUNDLING: nodejs.BundlingOptions = {
   format: nodejs.OutputFormat.ESM,
   target: "node24",
@@ -108,14 +111,19 @@ const FIFO_QUEUE: Pick<sqs.QueueProps, "fifo" | "contentBasedDeduplication" | "e
   enforceSSL: true,
 };
 
-/** Bridge host setup only; the bridge deploy script installs the app, env file and systemd unit later via SSM. */
+/**
+ * Bridge host setup only (first boot); the bridge deploy script installs the app,
+ * env file and systemd unit later via SSM. Users and directories come first so a
+ * failed package install still leaves them in place. Output: /var/log/cloud-init-output.log.
+ */
 const BRIDGE_USER_DATA = [
   "set -euxo pipefail",
-  "dnf install -y nodejs24 || dnf install -y nodejs22",
   "id -u govagent >/dev/null 2>&1 || useradd --system --home-dir /opt/govagent-bridge --shell /sbin/nologin govagent",
   "install -d -o govagent -g govagent -m 755 /opt/govagent-bridge",
   "install -d -o govagent -g govagent -m 700 /var/lib/govagent-bridge",
   "install -d -o govagent -g govagent -m 700 /var/lib/govagent-bridge/auth_info",
+  "dnf install -y nodejs24 || dnf install -y nodejs22",
+  "node --version",
 ];
 
 // ---------------------------------------------------------------- stack

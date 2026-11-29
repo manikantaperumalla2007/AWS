@@ -1,0 +1,35 @@
+{
+  "vpc-provider:account=330674814506:filter.isDefault=true:region=ap-south-1:returnAsymmetricSubnets=true": {
+    "vpcId": "vpc-02dd54a25f0b6c5b4",
+    "vpcCidrBlock": "172.31.0.0/16",
+    "ownerAccountId": "330674814506",
+    "availabilityZones": [],
+    "subnetGroups": [
+      {
+        "name": "Public",
+        "type": "Public",
+        "subnets": [
+          {
+            "subnetId": "subnet-0bf10a173e4e6bdf9",
+            "cidr": "172.31.32.0/20",
+            "availabilityZone": "ap-south-1a",
+            "routeTableId": "rtb-019999265019449e4"
+          },
+          {
+            "subnetId": "subnet-0224d18521e069658",
+            "cidr": "172.31.0.0/20",
+            "availabilityZone": "ap-south-1b",
+            "routeTableId": "rtb-019999265019449e4"
+          },
+          {
+            "subnetId": "subnet-01ec69020770fa7e2",
+            "cidr": "172.31.16.0/20",
+            "availabilityZone": "ap-south-1c",
+            "routeTableId": "rtb-019999265019449e4"
+          }
+        ]
+      }
+    ]
+  },
+  "ssm:account=330674814506:parameterName=/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-6.1-x86_64:region=ap-south-1": "ami-0aa274f398ee3f123"
+}

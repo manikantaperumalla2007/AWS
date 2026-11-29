@@ -1,0 +1,14 @@
+[
+  {
+    "siteId": "elec_complaint_stateX_providerY",
+    "authority": "Provider Y (state electricity distribution company)",
+    "region": { "state": "State X", "districts": ["A", "B"] },
+    "task_types": ["COMPLAINT", "STATUS_CHECK"],
+    "start_url": "https://example.gov.in/complaint",
+    "steps": ["Open 'Consumer Services'", "Choose 'Register Complaint'", "Enter consumer number"],
+    "required_fields": ["full_name", "mobile", "consumer_number"],
+    "upload_limits": "JPG, 20-100 KB",
+    "notes": "OTP goes to registered mobile",
+    "worksFromInstinct": false
+  }
+]

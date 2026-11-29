@@ -62,7 +62,7 @@ function environment(template: Template, name: string): Record<string, unknown> 
   return (props(fn)["Environment"] as { Variables: Record<string, unknown> }).Variables;
 }
 
-/** Statements of every inline policy attached to the role of the function (or the role id given). */
+/** Statements of every inline policy attached to the role with this logical id. */
 function statements(template: Template, roleId: string): Statement[] {
   return resources(template, "AWS::IAM::Policy")
     .filter(([, p]) => JSON.stringify(props(p)["Roles"]).includes(`"${roleId}"`))
@@ -368,8 +368,23 @@ describe("GovAgentStack (cdk.json defaults)", () => {
   });
 
   it("gives the bridge role Session Manager plus exactly its queue, bucket and parameter access", () => {
-    const roleId = logicalId(t, "AWS::IAM::Role", "AssumeRolePolicyDocument", undefined); // placeholder never matches
-    expect(roleId).toBe("");
+    const ec2Roles = resources(t, "AWS::IAM::Role").filter(([, r]) =>
+      JSON.stringify(props(r)["AssumeRolePolicyDocument"]).includes("ec2.amazonaws.com"),
+    );
+    expect(ec2Roles).toHaveLength(1);
+    const [[roleId, role] = ["", { Type: "" }]] = ec2Roles;
+    expect(JSON.stringify(props(role)["ManagedPolicyArns"])).toContain("AmazonSSMManagedInstanceCore");
+    t.hasResourceProperties("AWS::IAM::InstanceProfile", { Roles: [{ Ref: roleId }] });
+
+    const s = statements(t, roleId);
+    expect(actionsOn(s, "OutboundQueue")).toEqual(
+      new Set(["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"]),
+    );
+    expect(actionsOn(s, "InboundQueue")).toEqual(new Set(["sqs:SendMessage", "sqs:GetQueueAttributes"]));
+    expect(actionsOn(s, "/jobs/*")).toEqual(new Set(["s3:PutObject"]));
+    expect(actionsOn(s, "/bridge/*")).toEqual(new Set(["s3:GetObject"]));
+    expect(actionsOn(s, ":ssm:ap-south-1:123456789012:parameter/govagent/*")).toEqual(new Set(["ssm:GetParameter"]));
+    expect(allActions(s).size).toBe(8); // nothing beyond the grants above
   });
 
   it("has no wildcard actions and no Resource \"*\" in any IAM policy", () => {
@@ -426,9 +441,6 @@ describe("GovAgentStack (cdk.json defaults)", () => {
 
   it("lets inbound consume the inbound queue and write sites; sweeper writes sites but not the inbound queue", () => {
     const inbound = statements(t, functionRoleId(t, "govagent-inbound"));
-    expect(actionsOn(inbound, "InboundQueue")).toEqual(
-      expect.objectContaining({ size: expect.any(Number) }) as unknown as Set<string>,
-    );
     for (const action of ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]) {
       expect(actionsOn(inbound, "InboundQueue")).toContain(action);
     }
@@ -446,5 +458,65 @@ describe("GovAgentStack (cdk.json defaults)", () => {
 
   it("outputs exactly the documented ids", () => {
     expect(Object.keys(t.toJSON()["Outputs"] as object).sort()).toEqual([...OUTPUTS].sort());
+  });
+});
+
+describe("GovAgentStack (Bedrock router, no bridge, context given as CLI strings)", () => {
+  let t: Template;
+  beforeAll(() => {
+    t = synth({
+      createBridge: "false",
+      routerProvider: "bedrock",
+      routerModelId: "in.anthropic.claude-sonnet-5",
+      routerThinkingLevel: "",
+    });
+  }, SYNTH_TIMEOUT);
+
+  it("leaves out the bridge host and its output", () => {
+    for (const type of ["AWS::EC2::Instance", "AWS::EC2::SecurityGroup", "AWS::EC2::LaunchTemplate", "AWS::IAM::InstanceProfile"]) {
+      t.resourceCountIs(type, 0);
+    }
+    expect(Object.keys(t.toJSON()["Outputs"] as object).sort()).toEqual(OUTPUTS.filter((o) => o !== "BridgeInstanceId").sort());
+  });
+
+  it("passes the router settings through and omits an empty thinking level", () => {
+    for (const [name] of FUNCTIONS) {
+      const env = environment(t, name);
+      expect(env).toMatchObject({ ROUTER_PROVIDER: "bedrock", ROUTER_MODEL_ID: "in.anthropic.claude-sonnet-5" });
+      expect(env).not.toHaveProperty("ROUTER_THINKING_LEVEL");
+    }
+    t.hasResourceProperties("AWS::SSM::Parameter", { Name: "/govagent/router-provider", Value: "bedrock" });
+    t.hasResourceProperties("AWS::SSM::Parameter", { Name: "/govagent/router-model-id", Value: "in.anthropic.claude-sonnet-5" });
+  });
+});
+
+describe("configFromContext", () => {
+  const config = (context: Record<string, unknown>) =>
+    configFromContext(new cdk.App({ context: { ...CDK_JSON.context, ...context } }));
+
+  it("reads the cdk.json defaults", () => {
+    expect(CDK_JSON.app).toBe("npx tsx bin/app.ts");
+    expect(config({})).toEqual({
+      routerProvider: "gemini",
+      routerModelId: "gemini-3.8-flash",
+      routerThinkingLevel: "LOW",
+      instinctJid: "not-set",
+      createBridge: true,
+      bridgeInstanceType: "t3.small",
+    });
+  });
+
+  it("accepts booleans given as strings and normalises the provider", () => {
+    expect(config({ createBridge: "false", routerProvider: " Bedrock " })).toMatchObject({
+      createBridge: false,
+      routerProvider: "bedrock",
+    });
+  });
+
+  it("rejects bad or missing values", () => {
+    expect(() => config({ routerProvider: "openai" })).toThrow(/routerProvider/);
+    expect(() => config({ createBridge: "yes" })).toThrow(/createBridge/);
+    expect(() => config({ routerModelId: "  " })).toThrow(/routerModelId/);
+    expect(() => config({ instinctJid: "" })).toThrow(/instinctJid/);
   });
 });

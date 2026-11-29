@@ -14,6 +14,7 @@ export const CONFIG_DEFAULTS = {
   pairPhoneParam: "/govagent/bridge-phone",
   authDir: "/var/lib/govagent-bridge/auth_info",
   minSendGapMs: LIMITS.minSecondsBetweenSends * 1000,
+  baileysLogLevel: "warn",
 } as const;
 
 export interface BridgeConfig {
@@ -29,6 +30,8 @@ export interface BridgeConfig {
   /** <AUTH_DIR>/../last-job-id: survives restarts so screenshots keep their job folder. */
   lastJobFile: string;
   minSendGapMs: number;
+  /** pino level for Baileys' own logs; "warn" keeps decrypted traffic out of the journal. */
+  baileysLogLevel: string;
 }
 
 export interface ConfigResult {
@@ -62,6 +65,7 @@ export function loadConfig(env: Record<string, string | undefined>): ConfigResul
       pairingCodeFile: join(stateDir, "pairing-code.txt"),
       lastJobFile: join(stateDir, "last-job-id"),
       minSendGapMs: parseSendGap(get("MIN_SEND_GAP_MS"), warnings),
+      baileysLogLevel: get("BAILEYS_LOG_LEVEL") ?? CONFIG_DEFAULTS.baileysLogLevel,
     },
     missing,
     warnings,

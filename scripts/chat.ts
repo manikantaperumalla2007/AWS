@@ -95,6 +95,7 @@ class Chat {
         if (Object.keys(patch).length > 0) await this.api.updateProfile(this.session.userId, patch);
         this.session.profileHash = profileHash(profile);
         this.session.profileFields = Object.keys(profile).sort();
+        await this.save();
         this.print(this.p.dim("Profile updated from the env file."));
       }
       this.print(this.p.dim(`Resuming conversation ${this.session.conversationId} (user ${this.session.userId}). --new or /new starts over.`));
@@ -213,18 +214,25 @@ async function nonInteractive(chat: Chat, says: string[], waitS: number, p: Pale
 async function repl(chat: Chat, p: Palette): Promise<void> {
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: `${p.bold(p.green("you>"))} ` });
   // Replies arrive while the user may be typing: print above the prompt, then redraw it.
+  // Without a terminal (piped input) there is no prompt to redraw.
+  const tty = Boolean(process.stdout.isTTY);
+  const prompt = () => {
+    if (tty) rl.prompt(true);
+  };
   const printAbove = (line: string) => {
-    clearLine(process.stdout, 0);
-    cursorTo(process.stdout, 0);
+    if (tty) {
+      clearLine(process.stdout, 0);
+      cursorTo(process.stdout, 0);
+    }
     console.log(line);
-    rl.prompt(true);
+    prompt();
   };
   chat.print = printAbove;
   const timer = setInterval(() => {
     chat.poll().catch((err: unknown) => printAbove(p.red(`poll failed: ${(err as Error).message}`)));
   }, POLL_MS);
   console.log(p.dim("Type a message, or /help."));
-  rl.prompt();
+  prompt();
   try {
     for await (const line of rl) {
       const cmd = parseCommand(line);
@@ -263,7 +271,7 @@ async function repl(chat: Chat, p: Palette): Promise<void> {
       } catch (err) {
         printAbove(p.red((err as Error).message));
       }
-      rl.prompt();
+      prompt();
     }
   } finally {
     clearInterval(timer);
