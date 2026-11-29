@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "services/*",
+    "infra"
   ],
   "engines": {
     "node": ">=22.12"
@@ -14,7 +16,12 @@
     "llm:smoke": "tsx scripts/llm-smoke.ts"
   },
   "devDependencies": {
+    "@aws-sdk/client-cloudformation": "3.1169.0",
+    "@aws-sdk/client-dynamodb": "3.1169.0",
+    "@aws-sdk/client-s3": "3.1169.0",
+    "@aws-sdk/client-sqs": "3.1169.0",
     "@aws-sdk/client-ssm": "3.1169.0",
+    "@aws-sdk/lib-dynamodb": "3.1169.0",
     "@govagent/shared": "*",
     "@types/node": "24.19.2",
     "tsx": "4.23.15",

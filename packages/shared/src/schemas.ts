@@ -270,6 +270,11 @@ export interface ConversationRecord {
   userId: string;
   language: Language | null;
   activeJobId: string | null;
+  /**
+   * Planning only reads messages with sk greater than this (null = all).
+   * Set to the final message's sk when a job ends, so a finished task isn't planned again.
+   */
+  contextStartSk: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -287,6 +292,8 @@ export interface JobPending {
   type: PendingType;
   promptToUser: string;
   askedAt: string;
+  /** CAPTCHA asked before its image arrived: send the image when it comes. */
+  needsImage?: boolean;
 }
 
 export interface JobCounters {
@@ -307,9 +314,14 @@ export interface JobRecord {
   result: Record<string, unknown> | null;
   failure: { code: string; reason: string } | null;
   stagesSent: Stage[];
+  /** The conversation's contextStartSk when the job was created; the supervisor sees chat after it. */
+  chatStartSk: string | null;
+  sentAt: string | null;
   lastInstinctAt: string | null;
   lastUserAt: string | null;
   lastStageAt: string | null;
+  /** When the job entered VERIFYING (DONE received). */
+  verifyingSince: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -319,6 +331,17 @@ export interface JobEventRecord {
   sk: string;
   from: EventSource;
   kind: string;
+  /** Never a filled message: templates keep {{field}}, OTP/captcha replies are hidden. */
   text: string;
   meta: Record<string, unknown>;
+}
+
+export interface Improvisation {
+  at: string;
+  jobId: string;
+  text: string;
+}
+
+export interface SiteRecord extends SiteEntry {
+  improvisations?: Improvisation[];
 }

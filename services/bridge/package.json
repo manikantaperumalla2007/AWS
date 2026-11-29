@@ -1,0 +1,19 @@
+{
+  "name": "@govagent/bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1169.0",
+    "@aws-sdk/client-sqs": "3.1169.0",
+    "@aws-sdk/client-ssm": "3.1169.0",
+    "@govagent/shared": "*",
+    "@whiskeysockets/baileys": "6.7.24",
+    "pino": "10.4.0",
+    "qrcode-terminal": "0.12.0"
+  }
+}
