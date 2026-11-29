@@ -190,6 +190,14 @@ export class MemoryStore implements Store {
       .map(copy);
   }
 
+  // --- idempotency ---
+  readonly claimed = new Set<string>();
+  async claimOnce(key: string, _at: string): Promise<boolean> {
+    if (this.claimed.has(key)) return false;
+    this.claimed.add(key);
+    return true;
+  }
+
   // --- sites ---
   async listSites(): Promise<SiteRecord[]> {
     return [...this.sites.values()].map(copy);

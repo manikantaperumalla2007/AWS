@@ -8,6 +8,7 @@ export * from "./llm/index.js";
 export * from "./parser.js";
 export * from "./placeholders.js";
 export * from "./queue-messages.js";
+export * from "./redact.js";
 export * from "./router-input.js";
 export * from "./schemas.js";
 export * from "./templates.js";

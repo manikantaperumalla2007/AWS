@@ -11,6 +11,9 @@ export const EXTRA_TEMPLATE_KEYS = [
   "timeout_instinct",
   "payment_no_details",
   "error",
+  "final_done",
+  "final_done_no_ref",
+  "final_failed",
 ] as const;
 export type ExtraTemplateKey = (typeof EXTRA_TEMPLATE_KEYS)[number];
 
@@ -21,6 +24,9 @@ export const EXTRA_TEMPLATES_EN: Record<ExtraTemplateKey, string> = {
   timeout_instinct: "The website stopped responding, so I've stopped for now. Message me when you want me to try again.",
   payment_no_details: "Everything's filled in. The last step is the payment, which you'll need to do on the website yourself.",
   error: "Sorry, something went wrong on my side. Please try again in a minute.",
+  final_done: "It's done. Your reference number is {ref}. Screenshots are attached for your records.",
+  final_done_no_ref: "It's done. Screenshots are attached for your records.",
+  final_failed: "I couldn't finish this on the website. Message me when you want me to try again.",
 };
 
 export const EXTRA_TEMPLATES_HINGLISH: Record<ExtraTemplateKey, string> = {
@@ -30,6 +36,9 @@ export const EXTRA_TEMPLATES_HINGLISH: Record<ExtraTemplateKey, string> = {
   timeout_instinct: "Website jawab nahi de rahi, isliye abhi ruk gaya. Jab dobara try karna ho, message kar dena.",
   payment_no_details: "Sab bhar diya hai. Bas payment baaki hai, woh aapko website pe khud karna hoga.",
   error: "Sorry, mere side kuch gadbad ho gayi. Ek minute baad phir try karna.",
+  final_done: "Ho gaya. Aapka reference number {ref} hai. Screenshots aapke records ke liye bheje hain.",
+  final_done_no_ref: "Ho gaya. Screenshots aapke records ke liye bheje hain.",
+  final_failed: "Website pe ye kaam poora nahi ho paaya. Jab dobara try karna ho, message kar dena.",
 };
 
 export function renderExtraTemplate(
@@ -61,9 +70,19 @@ export function joinLabels(labels: string[], language: Language | null | undefin
 // Section 5.5: consent answers. Agreement needs a yes-word and no no-word.
 // ---------------------------------------------------------------------------
 
-const YES = /\b(yes|yeah|yep|y|haan|han|haa|ha|ji|haanji|ok|okay|okk|agree|agreed|sure|go ahead|proceed|theek|thik|chalega|kar do|kardo|continue)\b/i;
-const NO = /\b(no|not|never|refuse|nope|nah|nahi|nahin|nai|mat|don'?t|do not|disagree|cancel|stop|ruko|mana|reject)\b/i;
+// Word boundaries that also work for Devanagari (\b only knows ASCII word characters).
+const B = "(?<![\\p{L}\\p{M}\\p{N}])";
+const E = "(?![\\p{L}\\p{M}\\p{N}])";
+const YES = new RegExp(
+  `${B}(yes|yeah|yep|y|haan|han|haa|ha|ji|haanji|ok|okay|okk|agree|agreed|sure|go ahead|proceed|theek|thik|chalega|kar do|kardo|continue|हाँ|हां|हा|जी|ठीक|ठीक है|बिल्कुल|सहमत)${E}|👍|✅|👌`,
+  "iu",
+);
+const NO = new RegExp(
+  `${B}(no|not|never|refuse|nope|nah|nahi|nahin|nai|mat|don'?t|do not|disagree|cancel|stop|ruko|mana|reject|नहीं|नही|मत|ना|असहमत|रुको)${E}|👎|❌`,
+  "iu",
+);
 
+/** Agreement needs a yes-word and no no-word; anything unclear counts as "no" (safer). */
 export function isConsentAgreement(text: string): boolean {
   return YES.test(text) && !NO.test(text);
 }
@@ -81,7 +100,8 @@ export interface PaymentDetails {
 export function extractPaymentDetails(text: string): PaymentDetails {
   const amount = /(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(text)?.[1];
   const link = /https?:\/\/[^\s<>"')\]]+/i.exec(text)?.[0]?.replace(/[.,;:]+$/, "");
-  const ref = /\b(?:ref(?:erence)?|application|txn|transaction|order)(?:\s*(?:no\.?|number|id))?\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\/\-]{3,})/i.exec(
+  // The reference must contain a digit, so "Application submitted" doesn't yield "submitted".
+  const ref = /\b(?:ref(?:erence)?|application|txn|transaction|order)(?:\s*(?:no\.?|number|id))?\s*[:#\-]?\s*((?=[A-Za-z0-9\/\-]*\d)[A-Za-z0-9][A-Za-z0-9\/\-]{3,})/i.exec(
     text,
   )?.[1];
   return { ...(amount ? { amount } : {}), ...(link ? { link } : {}), ...(ref ? { ref } : {}) };

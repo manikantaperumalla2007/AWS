@@ -9,6 +9,7 @@ import {
   type PendingType,
   type Stage,
 } from "./constants.js";
+import { redactIds } from "./redact.js";
 import { normalizeFieldName, vaultFieldFor } from "./vault.js";
 
 // ---------------------------------------------------------------------------
@@ -198,6 +199,17 @@ function checkFieldName(raw: string, ctx: z.RefinementCtx): string | null {
   return name;
 }
 
+/** Rejects values shaped like a vault-only ID (grouped Aadhaar, PAN), whatever the field is called. */
+function checkFieldValue(raw: string, value: string, ctx: z.RefinementCtx): boolean {
+  if (redactIds(value) === value) return true;
+  ctx.addIssue({
+    code: "custom",
+    path: [raw],
+    message: `The value of "${raw}" looks like an ID number (Aadhaar/PAN). ID numbers are never stored; they stay in the executor's own vault.`,
+  });
+  return false;
+}
+
 /** Profile for POST /users: names normalized, vault-only names rejected. */
 export const ProfileSchema = z
   .record(z.string(), z.string().trim().max(PROFILE_VALUE_MAX))
@@ -205,7 +217,7 @@ export const ProfileSchema = z
     const out: Record<string, string> = {};
     for (const [raw, value] of Object.entries(profile)) {
       const name = checkFieldName(raw, ctx);
-      if (name && value !== "") out[name] = value;
+      if (name && value !== "" && checkFieldValue(raw, value, ctx)) out[name] = value;
     }
     return out;
   });
@@ -221,7 +233,7 @@ export const ProfilePatchSchema = z
       const name = checkFieldName(raw, ctx);
       if (!name) continue;
       if (value === null || value === "") remove.push(name);
-      else set[name] = value;
+      else if (checkFieldValue(raw, value, ctx)) set[name] = value;
     }
     return { set, remove };
   });
@@ -299,7 +311,17 @@ export interface JobPending {
 export interface JobCounters {
   routerExchanges: number;
   helpCount: number;
+  /** Supervisor-ordered retries after FAILED SITE_DOWN / UNKNOWN (Appendix C). */
   retryCount: number;
+  /** Sweeper attempts to verify a DONE (separate from retryCount). Missing on old records = 0. */
+  verifyAttempts?: number;
+}
+
+/** An Instinct event whose supervisor call failed; the sweeper retries it (bounded). */
+export interface PendingDecision {
+  eventSk: string;
+  since: string;
+  attempts: number;
 }
 
 export interface JobRecord {
@@ -322,6 +344,17 @@ export interface JobRecord {
   lastStageAt: string | null;
   /** When the job entered VERIFYING (DONE received). */
   verifyingSince: string | null;
+  /** Screenshot count when DONE arrived: only images after DONE count towards verification. */
+  screenshotsAtDone?: number | null;
+  /** Last time anything was sent to Instinct; restarts the 10-minute silence timer. */
+  lastSentAt?: string | null;
+  /** Last time an OTP / captcha answer was forwarded; user text soon after is treated as sensitive. */
+  codeForwardedAt?: string | null;
+  /** When the job reached a terminal status. */
+  endedAt?: string | null;
+  /** Set when a STOP was sent: the lock is held (drained) until Instinct goes quiet. */
+  stopSentAt?: string | null;
+  pendingDecision?: PendingDecision | null;
   createdAt: string;
   updatedAt: string;
 }

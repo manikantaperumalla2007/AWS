@@ -43,8 +43,10 @@ export class GeminiLlmClient implements LlmClient {
     if (!opts.apiKey) throw new Error("Gemini API key is missing");
     if (!/^[a-z0-9][a-z0-9.\-]*$/i.test(modelId)) throw new Error(`Invalid Gemini model id: ${modelId}`);
     this.opts = {
-      timeoutMs: 60_000,
-      maxRetries: 2,
+      // Worst case must fit inside the Lambda timeout: callJson makes up to 2 calls,
+      // each up to (1 + maxRetries) requests of timeoutMs plus waits.
+      timeoutMs: 25_000,
+      maxRetries: 1,
       maxRetryWaitMs: 10_000,
       fetchImpl: fetch,
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),

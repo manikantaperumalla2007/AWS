@@ -39,6 +39,8 @@ import { ConflictError, type JobPatch, type Store } from "./ports.js";
 
 /** GSI on govagent-jobs: PK status, SK createdAt. */
 export const JOBS_BY_STATUS_INDEX = "byStatus";
+/** Pseudo job id in govagent-job-events holding idempotency markers (claimOnce). */
+export const DEDUP_JOB_ID = "DEDUP";
 
 type Item = Record<string, unknown>;
 
@@ -495,6 +497,21 @@ export class DynamoStore implements Store {
   async listEvents(jobId: string, opts: { afterSk?: string; limit?: number } = {}): Promise<JobEventRecord[]> {
     const items = await this.rangeQuery(this.tables.jobEvents, "jobId", jobId, opts, opts.limit ?? 500);
     return items as unknown as JobEventRecord[];
+  }
+
+  // --- idempotency ---
+
+  async claimOnce(key: string, at: string): Promise<boolean> {
+    const out = await unlessConditionFails(
+      this.doc.send(
+        new PutCommand({
+          TableName: this.tables.jobEvents,
+          Item: { jobId: DEDUP_JOB_ID, sk: key, at },
+          ConditionExpression: "attribute_not_exists(sk)",
+        }),
+      ),
+    );
+    return out !== null;
   }
 
   // --- sites ---

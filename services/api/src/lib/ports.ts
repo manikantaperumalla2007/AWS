@@ -34,6 +34,12 @@ export type JobPatch = Partial<
     | "lastStageAt"
     | "verifyingSince"
     | "counters"
+    | "screenshotsAtDone"
+    | "lastSentAt"
+    | "codeForwardedAt"
+    | "endedAt"
+    | "stopSentAt"
+    | "pendingDecision"
   >
 >;
 
@@ -117,6 +123,15 @@ export interface Store {
   putEvent(event: JobEventRecord): Promise<void>;
   /** Events with sk > afterSk (all if undefined), ascending, at most limit (default 500). */
   listEvents(jobId: string, opts?: { afterSk?: string; limit?: number }): Promise<JobEventRecord[]>;
+
+  // --- idempotency ---
+  /**
+   * Conditional: records `key` the first time and returns true; returns false if it was
+   * already recorded. Used so a redelivered SQS message or a duplicate async invoke is
+   * handled once (keys like "msg#<conversationId>#<sk>", "wa#<waMessageId>#<index>").
+   * Stored in govagent-job-events under jobId "DEDUP".
+   */
+  claimOnce(key: string, at: string): Promise<boolean>;
 
   // --- sites (govagent-sites) ---
   listSites(): Promise<SiteRecord[]>;

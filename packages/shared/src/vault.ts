@@ -47,8 +47,24 @@ for (const field of VAULT_ONLY_FIELDS) {
  * or null if it is an ordinary profile field.
  */
 export function vaultFieldFor(name: string): VaultOnlyField | null {
-  return LOOKUP.get(normalizeFieldName(name)) ?? null;
+  const normalized = normalizeFieldName(name);
+  const exact = LOOKUP.get(normalized);
+  if (exact) return exact;
+  // Fallback on the name without separators, so "aadharno", "aadhar_card_no",
+  // "voter_id_card_no" or "aadhaar_uid" can't slip through the list above.
+  const compact = normalized.replace(/_/g, "");
+  for (const [field, re] of COMPACT_PATTERNS) if (re.test(compact)) return field;
+  return null;
 }
+
+// Tested against the separator-free name. PAN is anchored so "pancake" / "panchayat" stay ordinary.
+const COMPACT_PATTERNS: ReadonlyArray<readonly [VaultOnlyField, RegExp]> = [
+  ["aadhaar", /aadh?a+r|adhaa?r|uidai|^uid(no|num|number)?$/],
+  ["pan", /^pan(card)?(no|num|number|id)?$|permanentaccountnumber/],
+  ["passport", /passport/],
+  ["voter_id", /voter|^epic(card)?(no|num|number)?$|electorsphoto/],
+  ["driving_licence", /driv(ing|ers?)licen[cs]e|^dl(no|num|number)?$|^licen[cs]e(no|num|number)?$/],
+];
 
 export function isVaultOnlyField(name: string): boolean {
   return vaultFieldFor(name) !== null;

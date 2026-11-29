@@ -40,13 +40,26 @@ export interface SavedMessage {
   text: string;
 }
 
+export interface SayOptions {
+  /**
+   * Skip the leak check: only for fixed templates that quote website text on purpose
+   * (e.g. the consent quote). The caller must have removed braces from the quote.
+   */
+  trusted?: boolean;
+  /** Saved instead of leak_fallback when the text is blocked (e.g. a fixed final-result message). */
+  fallback?: string;
+}
+
 export async function sayToUser(
   deps: EngineDeps,
   ctx: Ctx,
   text: string,
   attachments: string[] = [],
+  opts: SayOptions = {},
 ): Promise<SavedMessage> {
-  const screened = screenForUser(text, ctx.language);
+  const checked = opts.trusted ? { text, matches: [] as string[] } : screenForUser(text, ctx.language);
+  const screened =
+    checked.matches.length > 0 && opts.fallback !== undefined ? { ...checked, text: opts.fallback } : checked;
   if (screened.matches.length > 0) {
     deps.log.warn("leak check blocked a message", { conversationId: ctx.conversationId, jobId: ctx.jobId, matches: screened.matches });
     if (ctx.jobId) {

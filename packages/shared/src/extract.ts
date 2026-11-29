@@ -7,6 +7,7 @@
 // sees the same chat and only field NAMES from the profile, never its values.
 
 import { z } from "zod";
+import { redactIds } from "./redact.js";
 import { normalizeFieldName, vaultFieldFor } from "./vault.js";
 import { PROFILE_FIELD_NAME, PROFILE_VALUE_MAX } from "./schemas.js";
 import type { ChatLine } from "./router-input.js";
@@ -52,7 +53,8 @@ export function acceptExtractedValues(
     const name = normalizeFieldName(raw);
     if (!wanted.has(name) || vaultFieldFor(name) || !PROFILE_FIELD_NAME.test(name) || v === null) continue;
     const value = String(v).trim();
-    if (value !== "" && value.length <= PROFILE_VALUE_MAX) out[name] = value;
+    // Never keep an ID-shaped value (Aadhaar/PAN) even under an ordinary field name.
+    if (value !== "" && value.length <= PROFILE_VALUE_MAX && redactIds(value) === value) out[name] = value;
   }
   return out;
 }

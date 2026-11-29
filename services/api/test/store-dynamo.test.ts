@@ -633,3 +633,32 @@ describe("default client", () => {
     expect(doc.config.translateConfig?.marshallOptions?.removeUndefinedValues).toBe(true);
   });
 });
+
+describe("DynamoStore.claimOnce", () => {
+  it("puts a marker under the DEDUP pseudo job with a not-exists condition, false when it already exists", async () => {
+    const { ConditionalCheckFailedException } = await import("@aws-sdk/client-dynamodb");
+    const { PutCommand } = await import("@aws-sdk/lib-dynamodb");
+    const { DynamoStore } = await import("../src/lib/store-dynamo.js");
+    const sent: unknown[] = [];
+    let fail = false;
+    const doc = {
+      send: async (cmd: unknown) => {
+        sent.push(cmd);
+        if (fail) throw new ConditionalCheckFailedException({ message: "exists", $metadata: {} });
+        return {};
+      },
+    };
+    const tables = { users: "u", conversations: "c", messages: "m", jobs: "j", jobEvents: "e", sites: "s" };
+    const store = new DynamoStore(tables, doc as never);
+    expect(await store.claimOnce("wa#ABC#0", "2026-11-29T00:00:00.000Z")).toBe(true);
+    const cmd = sent[0] as InstanceType<typeof PutCommand>;
+    expect(cmd).toBeInstanceOf(PutCommand);
+    expect(cmd.input).toMatchObject({
+      TableName: "e",
+      Item: { jobId: "DEDUP", sk: "wa#ABC#0" },
+      ConditionExpression: "attribute_not_exists(sk)",
+    });
+    fail = true;
+    expect(await store.claimOnce("wa#ABC#0", "2026-11-29T00:00:01.000Z")).toBe(false);
+  });
+});

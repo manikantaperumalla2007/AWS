@@ -85,7 +85,10 @@ export function extractFirstJsonObject(text: string): string | null {
 
 /** JSON.parse that also tries again with curly quotes straightened (WhatsApp/phone keyboards). */
 function parseObject(json: string): Record<string, unknown> | null {
-  for (const candidate of [json, json.replace(/[“”]/g, '"').replace(/[‘’]/g, "'")]) {
+  // Long digit runs (16+) would lose precision as JS numbers, and DynamoDB's marshaller rejects
+  // unsafe integers: keep them as strings (e.g. a 20-digit application number).
+  const safe = json.replace(/(:\s*)(-?\d{16,})(?=\s*[,}\]])/g, '$1"$2"');
+  for (const candidate of [safe, safe.replace(/[“”]/g, '"').replace(/[‘’]/g, "'")]) {
     try {
       const v: unknown = JSON.parse(candidate);
       if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;

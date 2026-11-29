@@ -95,6 +95,8 @@ export type EndStatus = "DONE" | "FAILED" | "ABORTED";
 
 export interface EndJobOptions {
   toUser?: string;
+  /** Saved instead of leak_fallback if toUser is blocked by the leak check. */
+  fallbackToUser?: string;
   attachments?: string[];
   failure?: { code: string; reason: string };
   result?: Record<string, unknown>;
@@ -138,7 +140,9 @@ export async function endJob(
   if (toUser) {
     await step(deps, jobId, "final message", async () => {
       const ctx = await ctxForJob(deps, ended);
-      const saved = await sayToUser(deps, ctx, toUser, opts.attachments ?? []);
+      const saved = await sayToUser(deps, ctx, toUser, opts.attachments ?? [], {
+        ...(opts.fallbackToUser !== undefined ? { fallback: opts.fallbackToUser } : {}),
+      });
       finalSk = saved.sk;
       if (opts.logAs) await logEvent(deps, jobId, opts.logAs.from, opts.logAs.kind, saved.text, { status });
     });
