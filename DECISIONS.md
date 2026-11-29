@@ -169,3 +169,9 @@ Lesson: the light router model invents start URLs when the registry has no entry
 - Each task message = task fields + a one-line reminder (`TASK_REMINDER`) instead of the 2,000-character RULES block (deviation from PRD Appendix B, which put the rules in every task).
 - Code guardrail (`trustedSite`): the planner's start_url reaches Instinct only if it is the registry entry's address or an https .gov.in / .nic.in address; otherwise the task says "Find the official site for: <authority>". Prevents invented addresses like www.tsspdcl.com.
 - Bridge EC2 instance stopped for the night at the user's request (the WhatsApp link stays on its disk).
+
+## Deployed and retested (2026-11-29 18:58 UTC)
+
+The cleaned-up code (cleanup pass, stopped part-way but complete for shared, infra, engine, bridge and api) plus the rulebook/guardrail change (dd57f6d) is deployed. The deploy changed only the 4 Lambdas and their IAM policies; the bridge instance was untouched (and is stopped). Live retest with the simulator (bridge stopped): job JW86VR went clarify -> start -> OTP -> filled -> supervisor confirmed -> DONE -> final message, about 40 s, with a task message carrying the short reminder instead of the full rules. No AccessDenied/errors in any Lambda log, so the narrowed IAM permissions hold.
+
+Before the next real Instinct job: start the bridge instance (aws ec2 start-instances --instance-ids i-0f36d28a142e2bf51; the bridge service starts on boot and reconnects), then send docs/instinct-rulebook.md to Instinct once from the linked phone.
