@@ -117,7 +117,7 @@ export async function runSupervisor(deps: EngineDeps, jobId: string, latest: Job
       jobEvents: events.map((e) => eventForLlm(e, history)),
       profile: ctx.profile,
       counters: job.counters,
-      screenshotsCount: job.screenshots.length,
+      screenshotsCount: screenshotsToShow(job, latest),
       latestEvent: eventForLlm(latest, history),
     });
     const res = await callJson(await deps.llm(), { system: SUPERVISOR_SYSTEM_PROMPT, input, schema: SupervisorOutputSchema });
@@ -131,6 +131,16 @@ export async function runSupervisor(deps: EngineDeps, jobId: string, latest: Job
     return;
   }
   await applyDecision(deps, ctx, job, events, latest, decision, attempts);
+}
+
+/**
+ * Verifying a DONE, only screenshots that came with or after it count: an earlier
+ * image (e.g. a captcha) must not pass for the confirmation screenshot.
+ */
+function screenshotsToShow(job: JobRecord, latest: JobEventRecord): number {
+  const total = job.screenshots.length;
+  if (latest.kind !== "DONE" && job.status !== "VERIFYING") return total;
+  return Math.max(0, total - (job.screenshotsAtDone ?? 0));
 }
 
 /** Records the event whose supervisor call failed, for the sweeper to retry (bounded by attempts). */
