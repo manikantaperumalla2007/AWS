@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Phase 0 preflight checks (PRD Section 9). Read-only except for one tiny
 # Bedrock Converse call per candidate model. Creates no AWS resources.
-# Never prints credentials.
+# Never prints credentials, and never reads secret values: the SecureStrings
+# are checked by name and type only.
 #
 # Usage: scripts/preflight.sh [model-id ...]
 #   With no arguments, tries the default candidate list below in order and
@@ -86,6 +87,55 @@ echo "== CDK bootstrap"
 BOOT=$(aws ssm get-parameter --region "$EXPECTED_REGION" --name /cdk-bootstrap/hnb659fds/version \
   --query Parameter.Value --output text 2>/dev/null) && pass "bootstrapped (version $BOOT)" \
   || warn "not bootstrapped: cdk bootstrap aws://$ACCOUNT/$EXPECTED_REGION"
+
+echo "== GovAgent deployment"
+STACK_STATUS=$(aws cloudformation describe-stacks --region "$EXPECTED_REGION" --stack-name GovAgentStack \
+  --query 'Stacks[0].StackStatus' --output text 2>/dev/null) || STACK_STATUS=""
+case "$STACK_STATUS" in
+  "") fail "GovAgentStack not found (cd infra && npx cdk deploy)";;
+  UPDATE_ROLLBACK_COMPLETE) warn "GovAgentStack $STACK_STATUS: the last update was rolled back";;
+  ROLLBACK_COMPLETE|*FAILED) fail "GovAgentStack $STACK_STATUS";;
+  *_COMPLETE) pass "GovAgentStack $STACK_STATUS";;
+  *) warn "GovAgentStack $STACK_STATUS (operation in progress)";;
+esac
+
+# Plain String parameters written by the stack; not secrets.
+plain_param() {
+  aws ssm get-parameter --region "$EXPECTED_REGION" --name "$1" --query Parameter.Value --output text 2>/dev/null
+}
+ROUTER_PROVIDER=$(plain_param /govagent/router-provider) || ROUTER_PROVIDER=""
+ROUTER_MODEL_ID=$(plain_param /govagent/router-model-id) || ROUTER_MODEL_ID=""
+if [ -n "$ROUTER_PROVIDER" ]; then
+  pass "ROUTER_PROVIDER=$ROUTER_PROVIDER ROUTER_MODEL_ID=${ROUTER_MODEL_ID:-(not set)}"
+else
+  warn "/govagent/router-provider not found (the stack creates it)"
+fi
+
+# secret_check <name> <fail|warn> <how to create it>: describe-parameters returns
+# metadata only, so the value is never fetched.
+secret_check() {
+  local out err
+  err=$(mktemp)
+  if ! out=$(aws ssm describe-parameters --region "$EXPECTED_REGION" \
+    --parameter-filters "Key=Name,Option=Equals,Values=$1" --query 'Parameters[0].Type' --output text 2>"$err"); then
+    warn "$1: could not check ($(tr -s '\n' ' ' <"$err" | cut -c1-160))"
+    rm -f "$err"
+    return
+  fi
+  rm -f "$err"
+  case "$out" in
+    SecureString) pass "$1 exists (SecureString)";;
+    None|"") "$2" "$1 missing: $3";;
+    *) warn "$1 is a $out parameter, expected SecureString";;
+  esac
+}
+secret_check /govagent/api-key fail "npm run create-api-key"
+if [ "$ROUTER_PROVIDER" = "bedrock" ]; then
+  secret_check /govagent/gemini-api-key warn "not needed while ROUTER_PROVIDER=bedrock"
+else
+  secret_check /govagent/gemini-api-key fail \
+    "every planning call fails without it. Create it in the console: Systems Manager > Parameter Store > Create parameter, type SecureString"
+fi
 
 echo "== Budgets"
 BUDGETS=$(aws budgets describe-budgets --account-id "$ACCOUNT" --region us-east-1 \

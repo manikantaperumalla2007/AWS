@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import * as cdk from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { configFromContext, GovAgentStack } from "../lib/govagent-stack.js";
+import { BRIDGE_SSM_AGENT_ACTIONS, configFromContext, GovAgentStack } from "../lib/govagent-stack.js";
 
 const CDK_JSON = JSON.parse(readFileSync(new URL("../cdk.json", import.meta.url), "utf8")) as {
   app: string;
@@ -100,8 +100,8 @@ const TABLES: Array<[name: string, partitionKey: string, sortKey?: string]> = [
 
 const FUNCTIONS: Array<[name: string, timeout: number]> = [
   ["govagent-api", 10],
-  ["govagent-process", 90],
-  ["govagent-inbound", 90],
+  ["govagent-process", 240],
+  ["govagent-inbound", 240],
   ["govagent-sweeper", 90],
 ];
 
@@ -222,7 +222,7 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     });
     t.hasResourceProperties("AWS::SQS::Queue", {
       QueueName: "govagent-inbound.fifo",
-      VisibilityTimeout: 540,
+      VisibilityTimeout: 480,
       RedrivePolicy: { deadLetterTargetArn: { "Fn::GetAtt": [inboundDlq, "Arn"] }, maxReceiveCount: 3 },
     });
     t.resourceCountIs("AWS::SQS::QueuePolicy", 4);
@@ -373,13 +373,14 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     expect(userData).not.toMatch(/systemctl|\.service/);
   });
 
-  it("gives the bridge role Session Manager plus exactly its queue, bucket and parameter access", () => {
+  it("gives the bridge role the SSM agent actions plus exactly its queue, bucket and parameter access", () => {
     const ec2Roles = resources(t, "AWS::IAM::Role").filter(([, r]) =>
       JSON.stringify(props(r)["AssumeRolePolicyDocument"]).includes("ec2.amazonaws.com"),
     );
     expect(ec2Roles).toHaveLength(1);
     const [[roleId, role] = ["", { Type: "" }]] = ec2Roles;
-    expect(JSON.stringify(props(role)["ManagedPolicyArns"])).toContain("AmazonSSMManagedInstanceCore");
+    // Inline copy of AmazonSSMManagedInstanceCore without ssm:GetParameter(s) (see fix-infra.test.ts).
+    expect(props(role)["ManagedPolicyArns"]).toBeUndefined();
     t.hasResourceProperties("AWS::IAM::InstanceProfile", { Roles: [{ Ref: roleId }] });
 
     const s = statements(t, roleId);
@@ -398,7 +399,7 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     expect(allActions(s).size).toBe(8); // nothing beyond the grants above
   });
 
-  it("has no wildcard actions and no Resource \"*\" in any IAM policy", () => {
+  it("has no wildcard actions, and Resource \"*\" only for the bridge's SSM agent actions", () => {
     const docs = [
       ...resources(t, "AWS::IAM::Policy").map(([, p]) => props(p)["PolicyDocument"]),
       ...resources(t, "AWS::IAM::Role").flatMap(([, r]) =>
@@ -408,7 +409,8 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     expect(docs.length).toBeGreaterThan(0);
     for (const s of docs.flatMap((d) => d.Statement)) {
       for (const action of asList(s.Action)) expect(action).not.toContain("*");
-      expect(asList(s.Resource)).not.toContain("*");
+      // The SSM agent's actions mostly take no ARN; they never include reading parameters.
+      if (asList(s.Resource).includes("*")) expect(asList(s.Action)).toEqual([...BRIDGE_SSM_AGENT_ACTIONS]);
     }
   });
 

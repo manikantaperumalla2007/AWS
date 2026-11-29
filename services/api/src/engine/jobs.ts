@@ -9,7 +9,7 @@ import {
   type OutboundKind,
 } from "@govagent/shared";
 import type { EngineDeps, JobPatch } from "../lib/ports.js";
-import { NON_TERMINAL_STATUSES, ctxForJob, isoNow, msSince } from "./context.js";
+import { NON_TERMINAL_STATUSES, ctxForJob, errorMessage, isoNow, msSince } from "./context.js";
 import { needDetailsText } from "./details.js";
 import { logError, logEvent, sayToUser, sendStage, step } from "./say.js";
 
@@ -17,6 +17,29 @@ const STOP_MESSAGE = "Please stop this job.";
 
 /** A QUEUED job its conversation doesn't point at yet may still be being claimed by its creator. */
 const CLAIM_GRACE_MS = 60_000;
+
+/** Shape of newJobId() ids ("J" + 5 of 23456789ABCDEFGHJKMNPQRSTUVWXYZ). */
+const JOB_ID_SHAPE = /^J[2-9A-HJ-NP-Z]{5}$/;
+
+/**
+ * The job folder of a screenshot key ("jobs/<jobId>/<file>"). The bridge files each
+ * image under the job it last sent a message for, so the folder says which job's
+ * messages Instinct had when it sent the image. null for any other key.
+ */
+export function screenshotJobId(s3Key: string): string | null {
+  return /^jobs\/([^/]+)\//.exec(s3Key)?.[1] ?? null;
+}
+
+/** False for folders that name no job, e.g. the bridge's "UNASSIGNED" before its first send. */
+export function looksLikeJobId(id: string): boolean {
+  return JOB_ID_SHAPE.test(id);
+}
+
+/** True if the screenshot was filed under a different job: it is that job's, never this one's. */
+function isOtherJobsScreenshot(jobId: string, s3Key: string): boolean {
+  const folder = screenshotJobId(s3Key);
+  return folder !== null && folder !== jobId && looksLikeJobId(folder);
+}
 
 export interface EventLog {
   from: EventSource;
@@ -26,7 +49,10 @@ export interface EventLog {
   meta?: Record<string, unknown>;
 }
 
-/** Queues a WhatsApp text for Instinct, then logs `log` (never the text itself when it holds values). */
+/**
+ * Queues a WhatsApp text for Instinct, then logs `log` (never the text itself when it holds values).
+ * Throws only if the message was not queued: what follows a successful send is best-effort.
+ */
 export async function sendToInstinct(
   deps: EngineDeps,
   jobId: string,
@@ -34,9 +60,21 @@ export async function sendToInstinct(
   text: string,
   log: EventLog,
 ): Promise<void> {
-  await deps.outbound.send({ v: 1, jobId, kind, text, createdAt: isoNow(deps) });
+  const now = isoNow(deps);
+  await deps.outbound.send({ v: 1, jobId, kind, text, createdAt: now });
   deps.log.info("sent to instinct", { jobId, kind });
-  await logEvent(deps, jobId, log.from, log.kind, log.text, log.meta);
+  // Restarts the sweeper's silence clock: Instinct can't answer before it gets this
+  // (e.g. an OTP the user took 11 minutes to send).
+  await afterSend(deps, jobId, kind, "lastSentAt", () => deps.store.updateJob(jobId, { lastSentAt: now }, now));
+  await afterSend(deps, jobId, kind, "event log", () => logEvent(deps, jobId, log.from, log.kind, log.text, log.meta));
+}
+
+async function afterSend(deps: EngineDeps, jobId: string, kind: OutboundKind, what: string, fn: () => Promise<unknown>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    deps.log.warn("sent to instinct, but could not record it", { jobId, kind, what, message: errorMessage(err) });
+  }
 }
 
 /**
@@ -49,6 +87,9 @@ export async function tryStartJob(deps: EngineDeps, jobId: string): Promise<Star
   const { store } = deps;
   const job = await store.getJob(jobId);
   if (!job || job.status !== "QUEUED") return "skipped";
+  // Touch the job first: the sweeper treats a QUEUED lock holder untouched for 2 minutes
+  // as a crashed start, and a job queued long ago must not look like one while it starts.
+  if (!(await store.updateJob(jobId, {}, isoNow(deps), ["QUEUED"]))) return "skipped";
   if (!(await store.acquireLock(jobId, isoNow(deps)))) return "busy";
   await logEvent(deps, jobId, "system", "LOCK_ACQUIRED", "Took the Instinct lock");
 
@@ -77,12 +118,15 @@ export async function tryStartJob(deps: EngineDeps, jobId: string): Promise<Star
   }
 
   try {
-    await sendToInstinct(deps, jobId, "TASK", task.message, { from: "system", kind: "TASK_SENT", text: task.template });
+    // The template keeps {{field}} placeholders; masking hides profile values the planner copied into goal/free_text.
+    await sendToInstinct(deps, jobId, "TASK", task.message, { from: "system", kind: "TASK_SENT", text: ctx.mask(task.template) });
   } catch (err) {
     await logError(deps, jobId, "send task", err);
     await endJob(deps, sent, "FAILED", {
       failure: { code: "SEND_FAILED", reason: "Could not queue the task message" },
       toUser: renderExtraTemplate("error", ctx.language),
+      // The error message invites a retry: keep the request in the planning context.
+      keepChatContext: true,
       startNext: false,
     });
     return "ended";
@@ -97,10 +141,15 @@ export interface EndJobOptions {
   toUser?: string;
   /** Saved instead of leak_fallback if toUser is blocked by the leak check. */
   fallbackToUser?: string;
+  /** Screenshots for the final message; keys filed under another job are dropped. */
   attachments?: string[];
   failure?: { code: string; reason: string };
   result?: Record<string, unknown>;
-  /** Send Instinct "Please stop this job." */
+  /**
+   * Send Instinct "Please stop this job." The lock is then kept (drained) instead of
+   * released: Instinct may still answer the stop or finish this job, and those messages
+   * must not reach the next job. The sweeper releases it once Instinct is quiet.
+   */
   stopInstinct?: boolean;
   /** Also log the saved user message as this event (e.g. FINAL_TO_USER), before the lock is released. */
   logAs?: { from: EventSource; kind: string };
@@ -119,13 +168,16 @@ export async function endJob(
 ): Promise<boolean> {
   const { store } = deps;
   const { jobId, conversationId } = job;
+  const now = isoNow(deps);
   const patch: JobPatch = {
     status,
     pending: null,
+    endedAt: now,
+    ...(opts.stopInstinct ? { stopSentAt: now } : {}),
     ...(opts.failure ? { failure: opts.failure } : {}),
     ...(opts.result ? { result: opts.result } : {}),
   };
-  const ended = await store.updateJob(jobId, patch, isoNow(deps), NON_TERMINAL_STATUSES);
+  const ended = await store.updateJob(jobId, patch, now, NON_TERMINAL_STATUSES);
   if (!ended) return false;
   deps.log.info("job ended", { jobId, status, code: opts.failure?.code });
 
@@ -140,7 +192,8 @@ export async function endJob(
   if (toUser) {
     await step(deps, jobId, "final message", async () => {
       const ctx = await ctxForJob(deps, ended);
-      const saved = await sayToUser(deps, ctx, toUser, opts.attachments ?? [], {
+      const attachments = (opts.attachments ?? []).filter((key) => !isOtherJobsScreenshot(jobId, key));
+      const saved = await sayToUser(deps, ctx, toUser, attachments, {
         ...(opts.fallbackToUser !== undefined ? { fallback: opts.fallbackToUser } : {}),
       });
       finalSk = saved.sk;
@@ -148,7 +201,7 @@ export async function endJob(
     });
   }
 
-  if (await store.releaseLock(jobId, isoNow(deps))) {
+  if (!opts.stopInstinct && (await store.releaseLock(jobId, isoNow(deps)))) {
     await logEvent(deps, jobId, "system", "LOCK_RELEASED", `Released the Instinct lock (job ${status})`);
   }
   const contextStartSk = opts.keepChatContext
@@ -156,7 +209,10 @@ export async function endJob(
     : (finalSk ?? (await store.lastMessages(conversationId, 1))[0]?.sk);
   await store.releaseConversation(conversationId, jobId, contextStartSk, isoNow(deps));
 
-  if (opts.startNext !== false) await step(deps, null, "start next queued", () => startNextQueued(deps));
+  // After a stop the lock is draining: the sweeper starts the next job once it is released.
+  if (!opts.stopInstinct && opts.startNext !== false) {
+    await step(deps, null, "start next queued", () => startNextQueued(deps));
+  }
   return true;
 }
 

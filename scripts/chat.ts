@@ -22,9 +22,11 @@ import {
   parseCommand,
   profileHash,
   profileSyncPatch,
+  replySettled,
   saveSession,
   waitForReplies,
   type ChatSession,
+  type WaitOptions,
 } from "./lib/chat-session.js";
 import { loadLocalEnv, profileFromEnv } from "./lib/env-file.js";
 import { colourEnabled, formatEventLine, makePalette, oneLine, type Palette } from "./lib/format.js";
@@ -38,12 +40,15 @@ const USAGE = `Usage: npm run chat -- [--say "<text>" ...] [--wait <seconds>] [-
   (no options)          interactive REPL; type /help inside it
   --say <text>          send a message (repeatable), then exit
   --wait <seconds>      after each --say, wait up to this long for replies (default ${DEFAULT_WAIT_S});
-                        stops early 5 s after the last reply. Alone: just listen.
+                        stops early 5 s after the job ends or asks you something.
+                        Alone: just listen, stopping 5 s after the last reply.
   --new                 new user and conversation instead of the saved session
   --profile-file <p>    read PROFILE_* from this file instead of .env.local`;
 
 class Chat {
   private polling = false;
+  /** sk of the latest assistant message printed, to tell replies from older messages. */
+  private lastReplySk: string | null = null;
 
   constructor(
     private readonly api: ApiClient,
@@ -135,6 +140,7 @@ class Chat {
           if (m.role !== "assistant") continue;
           if (unseen && printed === 0) this.print(this.p.dim("(arrived since your last run)"));
           this.print(formatAssistantMessage(m, this.p));
+          this.lastReplySk = m.sk;
           printed++;
         }
         const next = res.cursor ?? res.messages[res.messages.length - 1]!.sk;
@@ -148,8 +154,14 @@ class Chat {
     }
   }
 
-  async say(text: string): Promise<void> {
-    await this.api.postMessage(this.session.conversationId, text);
+  /** Sends a message; returns its sort key. */
+  async say(text: string): Promise<string> {
+    return (await this.api.postMessage(this.session.conversationId, text)).sk;
+  }
+
+  /** True once the answer to the message with this sk is complete (see replySettled). */
+  replySettled(sentSk: string): Promise<boolean> {
+    return replySettled(sentSk, this.lastReplySk, this.session.lastJobId, async (jobId) => (await this.api.getJob(jobId)).status);
   }
 
   async setField(field: string, value: string | null): Promise<void> {
@@ -201,11 +213,13 @@ function parseWait(raw: string | undefined): number {
 }
 
 async function nonInteractive(chat: Chat, says: string[], waitS: number, p: Palette): Promise<void> {
-  const wait = () => waitForReplies(() => chat.poll(), { waitMs: waitS * 1000, quietMs: QUIET_MS, pollMs: POLL_MS });
+  const wait = (extra: Pick<WaitOptions, "settled"> = {}) =>
+    waitForReplies(() => chat.poll(), { waitMs: waitS * 1000, quietMs: QUIET_MS, pollMs: POLL_MS, ...extra });
   for (const text of says) {
     console.log(`${p.bold(p.green("you>"))} ${text}`);
-    await chat.say(text);
-    if ((await wait()) === 0) console.log(p.dim(`(no reply within ${waitS} s)`));
+    const sentSk = await chat.say(text);
+    // The quiet rule alone would quit in the silent gaps between a job's replies, before its final message.
+    if ((await wait({ settled: () => chat.replySettled(sentSk) })) === 0) console.log(p.dim(`(no reply within ${waitS} s)`));
   }
   if (says.length === 0 && (await wait()) === 0) console.log(p.dim(`(no new messages within ${waitS} s)`));
   if (chat.lastJobId) console.log(p.dim(`latest job: ${chat.lastJobId}  (npm run watch-job -- ${chat.lastJobId})`));

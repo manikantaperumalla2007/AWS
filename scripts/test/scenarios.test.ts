@@ -168,10 +168,11 @@ describe("scenario state machine", () => {
     expect(isFinished(state)).toBe(true);
   });
 
-  it("STOP ends any scenario silently, and later messages are ignored", () => {
+  it("STOP ends any scenario with a STATUS reply, as real Instinct does, and later messages are ignored", () => {
     for (const scenario of SCENARIOS) {
       const { state, reactions } = run(scenario, msg("TASK", task), msg("STOP", "Please stop this job."), msg("REPLY", "confirm"));
-      expect(reactions[1]!.steps).toEqual([]);
+      expect(reactions[1]!.steps).toEqual([{ type: "text", text: "STATUS: Stopped as you asked." }]);
+      expect(reactions[1]!.late).toEqual([]);
       expect(reactions[2]!.steps).toEqual([]);
       expect(state.phase).toBe("stopped");
       expect(isFinished(state)).toBe(true);

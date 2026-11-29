@@ -36,7 +36,10 @@ export function screenForUser(text: string, language: Language | null): { text: 
 
 export interface SavedMessage {
   sk: string;
-  /** What was saved (leak_fallback if the original was blocked). */
+  /**
+   * What was saved (leak_fallback or the fallback if the original was blocked), with
+   * profile values masked: callers log it, and a message may quote the user's own details.
+   */
   text: string;
 }
 
@@ -80,7 +83,7 @@ export async function sayToUser(
     attachments,
     jobId: ctx.jobId,
   });
-  return { sk, text: screened.text };
+  return { sk, text: ctx.mask(screened.text) };
 }
 
 /** Sends a progress stage message once per job (Section 5.4). */

@@ -10,12 +10,18 @@ afterEach(async () => {
 });
 
 describe("inbound routing", () => {
-  it("with no active job, messages are logged under UNASSIGNED as IGNORED", async () => {
+  it("with no active job, messages are logged under UNASSIGNED as IGNORED, without their text", async () => {
     await w.instinctSays("STATUS: hello?", "jobs/JOLD/x.png");
     const events = await w.events("UNASSIGNED");
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ from: "system", kind: "IGNORED", text: "STATUS: hello?" });
-    expect(events[0]!.meta).toMatchObject({ waMessageId: "wamid.1", s3Key: "jobs/JOLD/x.png", lockHolder: null });
+    expect(events[0]).toMatchObject({ from: "system", kind: "IGNORED", text: "[not stored]" });
+    expect(events[0]!.meta).toMatchObject({
+      waMessageId: "wamid.1",
+      s3Key: "jobs/JOLD/x.png",
+      lockHolder: null,
+      length: 14,
+      kinds: ["STATUS"],
+    });
     expect(w.store.jobs.size).toBe(0);
   });
 

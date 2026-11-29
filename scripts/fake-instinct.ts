@@ -3,8 +3,11 @@
 //
 //   npm run fake-instinct -- --scenario otp
 //   npm run fake-instinct -- --scenario lookup --once --timeout 600
+//   npm run fake-instinct -- --scenario timeout --late --late-delay 20
 //
-// Scenarios: lookup | otp | choice | fail | captcha (scripts/lib/scenarios.ts).
+// Scenarios: lookup | otp | choice | fail | captcha | timeout (scripts/lib/scenarios.ts).
+// --late (timeout only): after the backend's STOP, a DONE and a screenshot still
+// arrive --late-delay seconds later, to exercise the late-message paths.
 // Long-polls govagent-outbound.fifo exactly like the bridge and answers into
 // govagent-inbound.fifo with bridge-shaped InboundMessages; screenshots are
 // generated PNGs uploaded to the screenshot bucket.
@@ -45,6 +48,7 @@ import {
   isFinished,
   react,
   type ScenarioName,
+  type SimReaction,
   type SimState,
   type SimStep,
 } from "./lib/scenarios.js";
@@ -54,6 +58,7 @@ const LONG_POLL_S = 20;
 const VISIBILITY_S = 120;
 /** --once: after the job ends, keep answering follow-ups (retry, "get the reference") this long. */
 const LINGER_MS = 45_000;
+const DEFAULT_LATE_DELAY_S = 20;
 
 const log = (msg: string) => console.log(`SIMULATOR ${formatClock(new Date().toISOString())}  ${msg}`);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -66,6 +71,7 @@ class Simulator {
 
   constructor(
     private readonly scenario: ScenarioName,
+    private readonly late: boolean,
     private readonly sqs: SQSClient,
     private readonly s3: S3Client,
     private readonly q: { OutboundQueueUrl: string; InboundQueueUrl: string; ScreenshotBucketName: string },
@@ -103,19 +109,30 @@ class Simulator {
     return state !== undefined && isFinished(state);
   }
 
-  /** Runs the scenario for one backend message and sends its replies, 1-3 s apart. */
-  async handle(msg: OutboundMessage): Promise<SimState> {
-    const state = this.states.get(msg.jobId) ?? initialState(this.scenario);
-    if (state.phase === "await_task" && msg.kind !== "TASK") {
+  /** Runs the scenario for one backend message and sends its replies, 1-3 s apart. Late replies are left to sendLate. */
+  async handle(msg: OutboundMessage): Promise<SimReaction> {
+    const state = this.states.get(msg.jobId) ?? initialState(this.scenario, { late: this.late });
+    if (state.phase === "await_task" && msg.kind !== "TASK" && msg.kind !== "STOP") {
       log(`no task seen for job ${msg.jobId} (simulator restarted?): not answering`);
     }
     const reaction = react(state, msg, { referenceId: () => `SIM-${ulid().slice(-6)}` });
-    for (const step of reaction.steps) {
-      await sleep(randomInt(1000, 3001));
-      await this.send(msg.jobId, step);
-    }
+    await this.sendSteps(msg.jobId, reaction.steps);
     this.states.set(msg.jobId, reaction.state);
-    return reaction.state;
+    return reaction;
+  }
+
+  /** Replies that arrive after the backend has let go of the job (--late). Nothing else is read meanwhile. */
+  async sendLate(jobId: string, steps: SimStep[], delayMs: number): Promise<void> {
+    log(`job ${jobId}: sending a late DONE and screenshot in ${delayMs / 1000} s`);
+    await sleep(delayMs);
+    await this.sendSteps(jobId, steps);
+  }
+
+  private async sendSteps(jobId: string, steps: SimStep[]): Promise<void> {
+    for (const step of steps) {
+      await sleep(randomInt(1000, 3001));
+      await this.send(jobId, step);
+    }
   }
 
   private async send(jobId: string, step: SimStep): Promise<void> {
@@ -172,10 +189,14 @@ function parseOptions() {
       scenario: { type: "string", default: "lookup" },
       once: { type: "boolean", default: false },
       timeout: { type: "string" },
+      late: { type: "boolean", default: false },
+      "late-delay": { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
-  const usage = `Usage: npm run fake-instinct -- [--scenario ${SCENARIOS.join("|")}] [--once] [--timeout <seconds>]`;
+  const usage =
+    `Usage: npm run fake-instinct -- [--scenario ${SCENARIOS.join("|")}] [--once] [--timeout <seconds>]\n` +
+    `       [--late [--late-delay <seconds>]]   timeout scenario: a DONE + screenshot arrive after the STOP (default ${DEFAULT_LATE_DELAY_S} s)`;
   if (values.help) {
     console.log(usage);
     process.exit(0);
@@ -183,18 +204,22 @@ function parseOptions() {
   if (!(SCENARIOS as readonly string[]).includes(values.scenario)) throw new Error(`Unknown scenario "${values.scenario}". ${usage}`);
   const timeoutS = values.timeout === undefined ? null : Number(values.timeout);
   if (timeoutS !== null && (!Number.isFinite(timeoutS) || timeoutS <= 0)) throw new Error("--timeout needs a positive number of seconds");
-  return { scenario: values.scenario as ScenarioName, once: values.once, timeoutS };
+  if (values.late && values.scenario !== "timeout") throw new Error(`--late only applies to --scenario timeout. ${usage}`);
+  if (values["late-delay"] !== undefined && !values.late) throw new Error(`--late-delay needs --late. ${usage}`);
+  const lateDelayS = values["late-delay"] === undefined ? DEFAULT_LATE_DELAY_S : Number(values["late-delay"]);
+  if (!Number.isFinite(lateDelayS) || lateDelayS < 0) throw new Error("--late-delay needs a number of seconds");
+  return { scenario: values.scenario as ScenarioName, once: values.once, timeoutS, late: values.late, lateDelayS };
 }
 
 async function main(): Promise<number> {
   const opts = parseOptions();
-  log(`fake Instinct + WhatsApp bridge, scenario "${opts.scenario}"${opts.once ? ", one job" : ""}`);
+  log(`fake Instinct + WhatsApp bridge, scenario "${opts.scenario}"${opts.late ? `, late DONE ${opts.lateDelayS} s after a STOP` : ""}${opts.once ? ", one job" : ""}`);
   log("WARNING: never run this while the real WhatsApp bridge is running (both read govagent-outbound.fifo). Stop the bridge first.");
 
   await loadLocalEnv();
   const q = await requireOutputs("OutboundQueueUrl", "InboundQueueUrl", "ScreenshotBucketName");
   const region = awsRegion();
-  const sim = new Simulator(opts.scenario, new SQSClient({ region }), new S3Client({ region }), q);
+  const sim = new Simulator(opts.scenario, opts.late, new SQSClient({ region }), new S3Client({ region }), q);
   log(`listening on ${q.OutboundQueueUrl}`);
 
   const deadline = opts.timeoutS === null ? Infinity : Date.now() + opts.timeoutS * 1000;
@@ -222,8 +247,10 @@ async function main(): Promise<number> {
     }
     if (opts.once && !jobId && msg.kind === "TASK") jobId = msg.jobId;
 
-    const state = await sim.handle(msg);
+    const { state, late } = await sim.handle(msg);
     await sim.delete(m);
+    // After the delete: a long delay must not let the message become visible again.
+    if (late.length > 0) await sim.sendLate(msg.jobId, late, opts.lateDelayS * 1000);
     if (opts.once && msg.jobId === jobId && isFinished(state)) {
       lingerUntil = state.phase === "stopped" ? Date.now() : Date.now() + LINGER_MS;
       if (state.phase === "finished") log(`job ${jobId} finished; answering follow-ups for ${LINGER_MS / 1000} s`);

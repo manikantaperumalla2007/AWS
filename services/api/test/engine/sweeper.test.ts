@@ -26,7 +26,8 @@ describe("sweeper", () => {
     expect(w.llm.input(-1)).toMatchObject({ latest_event: { kind: "DONE" }, screenshots_count: 0 });
     const job = await w.job(jobId);
     expect(job.status).toBe("DONE");
-    expect(job.counters.retryCount).toBe(1);
+    // Its own counter: retryCount stays free for the supervisor's one retry after a FAILED.
+    expect(job.counters).toMatchObject({ verifyAttempts: 1, retryCount: 0 });
     expect(await w.store.getLockHolder()).toBeNull();
   });
 
@@ -51,7 +52,7 @@ describe("sweeper", () => {
     expect(w.llm.requests).toHaveLength(4);
   });
 
-  it("10 minutes of Instinct silence: FAILED TIMEOUT, stop sent, plain message, lock released", async () => {
+  it("10 minutes of Instinct silence: FAILED TIMEOUT, stop sent, plain message, lock released once Instinct is quiet", async () => {
     await w.instinctSays("STATUS: opening the site");
     w.clock.advance(9 * MINUTE);
     await w.sweep();
@@ -66,6 +67,10 @@ describe("sweeper", () => {
     expect((await w.lastAssistant()).text).toBe(
       "The website stopped responding, so I've stopped for now. Message me when you want me to try again.",
     );
+    // The lock drains: Instinct may still answer the stop.
+    expect(await w.store.getLockHolder()).toBe(jobId);
+    w.clock.advance(61 * SECOND);
+    await w.sweep();
     expect(await w.store.getLockHolder()).toBeNull();
     expect(await w.kinds(jobId)).toEqual(expect.arrayContaining(["TIMEOUT", "STOP_SENT", "LOCK_RELEASED"]));
   });
@@ -92,6 +97,9 @@ describe("sweeper", () => {
       "I didn't hear back, so I've stopped. Just message me when you're ready to try again.",
     );
     expect(w.outbound.last().kind).toBe("STOP");
+    expect(await w.store.getLockHolder()).toBe(jobId); // draining
+    w.clock.advance(61 * SECOND);
+    await w.sweep();
     expect(await w.store.getLockHolder()).toBeNull();
   });
 
@@ -127,6 +135,9 @@ describe("sweeper", () => {
 
     // The first job ended without releasing the lock (e.g. a crash).
     w.store.jobs.get(jobId)!.status = "DONE";
+    await w.sweep();
+    expect(await w.store.getLockHolder()).toBe(jobId); // Instinct may still be finishing it
+    w.clock.advance(61 * SECOND);
     await w.sweep();
     expect((await w.event(jobId, "LOCK_RELEASED")).meta).toMatchObject({ stale: true });
     expect(await w.store.getLockHolder()).toBe(queued);

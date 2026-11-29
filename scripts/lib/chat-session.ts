@@ -4,6 +4,7 @@
 
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { TERMINAL_JOB_STATUSES, type JobStatus } from "@govagent/shared";
 import type { ApiMessage } from "../../services/api/src/lib/api-types.js";
 import type { Palette } from "./format.js";
 
@@ -139,14 +140,22 @@ export interface WaitOptions {
   /** Stop early once a reply has arrived and nothing new came for this long. */
   quietMs: number;
   pollMs: number;
+  /**
+   * Called after each poll. When given, the quiet rule applies only while it returns
+   * true, counting from when it first did: a job's replies come in bursts with long
+   * silent gaps (LLM calls, the website agent's own pace), so silence alone does not
+   * mean the answer is complete.
+   */
+  settled?: () => Promise<boolean>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 }
 
 /**
  * Calls poll() (which prints new replies and returns how many) every pollMs
- * until a reply has arrived and quietMs passed with nothing new, or waitMs
- * is up. Returns the number of replies seen.
+ * until a reply has arrived (and, with `settled`, the conversation has settled)
+ * and quietMs passed with nothing new, or waitMs is up. Returns the number of
+ * replies seen.
  */
 export async function waitForReplies(poll: () => Promise<number>, opts: WaitOptions): Promise<number> {
   const now = opts.now ?? Date.now;
@@ -154,6 +163,7 @@ export async function waitForReplies(poll: () => Promise<number>, opts: WaitOpti
   const start = now();
   let total = 0;
   let lastNewAt: number | null = null;
+  let settledAt: number | null = null;
   for (;;) {
     await sleep(opts.pollMs);
     const n = await poll();
@@ -162,7 +172,33 @@ export async function waitForReplies(poll: () => Promise<number>, opts: WaitOpti
       total += n;
       lastNewAt = t;
     }
-    if (lastNewAt !== null && t - lastNewAt >= opts.quietMs) return total;
+    let quietFrom = lastNewAt;
+    if (opts.settled) {
+      settledAt = (await opts.settled()) ? (settledAt ?? t) : null;
+      // From when it settled, too: a job is marked ended just before its final message is saved.
+      quietFrom = settledAt === null ? null : Math.max(settledAt, lastNewAt ?? settledAt);
+    }
+    if (quietFrom !== null && t - quietFrom >= opts.quietMs) return total;
     if (t - start >= opts.waitMs) return total;
   }
+}
+
+/** Job states after which nothing more comes until the user writes again. */
+const SETTLED_JOB_STATUSES: readonly JobStatus[] = [...TERMINAL_JOB_STATUSES, "WAITING_USER"];
+
+/**
+ * --say: whether the answer to the message whose sort key is `sentSk` is complete.
+ * Needs an assistant reply newer than that message (sort keys order by time) and the
+ * conversation's latest job, if it has one, ended or waiting for the user. The job is
+ * only looked up once there is such a reply.
+ */
+export async function replySettled(
+  sentSk: string,
+  lastReplySk: string | null,
+  latestJobId: string | null,
+  jobStatus: (jobId: string) => Promise<JobStatus>,
+): Promise<boolean> {
+  if (lastReplySk === null || lastReplySk <= sentSk) return false;
+  if (latestJobId === null) return true;
+  return SETTLED_JOB_STATUSES.includes(await jobStatus(latestJobId));
 }

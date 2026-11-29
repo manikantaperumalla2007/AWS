@@ -5,6 +5,8 @@ import {
   ACTIVE_JOB_STATUSES,
   TERMINAL_JOB_STATUSES,
   newSortKey,
+  redactUserText,
+  type JobEventRecord,
   type JobRecord,
   type JobStatus,
   type Language,
@@ -70,6 +72,52 @@ export async function ctxForJob(deps: EngineDeps, job: JobRecord): Promise<Ctx> 
     deps.store.getUser(job.userId),
   ]);
   return makeCtx(job.conversationId, job.jobId, conversation?.language ?? job.plan.language, user?.profile ?? {});
+}
+
+/**
+ * What the user typed, made safe for the job log and the LLM (Section 7): saved
+ * profile values masked, vault-only ID numbers hidden and, when `codes` is set
+ * (near an OTP/captcha prompt), one-time codes hidden too.
+ */
+export function safeUserText(ctx: Ctx, text: string, codes: boolean): string {
+  return redactUserText(ctx.mask(text), { codes });
+}
+
+/** User text this close to an OTP/captcha prompt or forward (before or after) may hold the code. */
+export const CODE_WINDOW_MS = 20 * 60_000;
+
+const CODE_TYPES: readonly string[] = ["OTP", "CAPTCHA"];
+
+/** What a job's log says about code-handled chat (OTP, captcha, consent). */
+export interface CodeHistory {
+  /** Chat messages that are code prompts or the user's replies to them: never shown to the LLM. */
+  hiddenSks: Set<string>;
+  /** When an OTP or captcha was asked for or forwarded (ms since the epoch). */
+  codeTimes: number[];
+}
+
+/** Adds one job's code prompts and forwards to `into` (a conversation may span several jobs). */
+export function codeHistory(
+  job: JobRecord | null,
+  events: readonly JobEventRecord[],
+  into: CodeHistory = { hiddenSks: new Set(), codeTimes: [] },
+): CodeHistory {
+  for (const e of events) {
+    const messageSk = e.meta["messageSk"];
+    if (e.meta["sensitive"] === true && typeof messageSk === "string") into.hiddenSks.add(messageSk);
+    const type = e.meta["type"] ?? e.meta["pendingType"];
+    if (["PROMPTED", "FORWARDED", "USER_REPLY"].includes(e.kind) && CODE_TYPES.includes(String(type))) {
+      into.codeTimes.push(sortKeyTime(e.sk));
+    }
+  }
+  if (job?.codeForwardedAt) into.codeTimes.push(Date.parse(job.codeForwardedAt));
+  if (job?.pending && CODE_TYPES.includes(job.pending.type)) into.codeTimes.push(Date.parse(job.pending.askedAt));
+  return into;
+}
+
+/** True if `at` (ms) is within `windowMs` of an OTP/captcha prompt or forward. */
+export function nearCode(history: CodeHistory, at: number, windowMs = CODE_WINDOW_MS): boolean {
+  return history.codeTimes.some((t) => Math.abs(at - t) <= windowMs);
 }
 
 export function errorMessage(err: unknown): string {

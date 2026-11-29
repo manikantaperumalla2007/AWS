@@ -74,8 +74,59 @@ export function configFromContext(scope: Construct): GovAgentConfig {
 
 // ---------------------------------------------------------------- constants
 
-const FUNCTION_TIMEOUT_SECONDS = { api: 10, process: 90, inbound: 90, sweeper: 90 } as const;
+// process and inbound can make two LLM calls in one run (planning + extractor, or a
+// supervisor call per Instinct event). With the Gemini client's limits (25 s per request,
+// one retry after up to 10 s, callJson's second try on invalid JSON) one call takes at
+// most about 2 minutes, so 240 s lets both finish, or the engine's own error handling
+// run, instead of Lambda killing the run mid-step. The sweeper stays at 90 s: a run that
+// is cut short is redone by the next one a minute later.
+const FUNCTION_TIMEOUT_SECONDS = { api: 10, process: 240, inbound: 240, sweeper: 90 } as const;
 type FunctionKey = keyof typeof FUNCTION_TIMEOUT_SECONDS;
+
+/**
+ * Inbound queue visibility: 2x the inbound timeout, not AWS's usual 6x. All Instinct
+ * messages share one FIFO group, so a run that crashes or times out blocks every later
+ * message (an OTP request, a DONE) until its visibility runs out: 2x caps that at
+ * 8 minutes, 6x would be 24, long past the 10-minute silence timeout and any OTP's life.
+ * The 6x margin is time for Lambda to retry a throttled invocation before the message
+ * reappears; with one message group only one inbound run is in flight, so 480 s is
+ * still plenty for that.
+ */
+const INBOUND_VISIBILITY_SECONDS = FUNCTION_TIMEOUT_SECONDS.inbound * 2;
+
+/**
+ * AmazonSSMManagedInstanceCore (version v2, copied action for action) minus
+ * ssm:GetParameter and ssm:GetParameters: the managed policy allows those on every
+ * parameter, so anything running on the bridge could decrypt the /govagent/ SecureStrings
+ * (the API key, the Gemini key). The bridge keeps a GetParameter grant for its two plain
+ * parameters only. These actions keep the SSM agent, Session Manager and Run Command
+ * (deploy-bridge.sh, bridge-logs.sh) working; none of them reads parameter values.
+ */
+export const BRIDGE_SSM_AGENT_ACTIONS = [
+  "ssm:DescribeAssociation",
+  "ssm:GetDeployablePatchSnapshotForInstance",
+  "ssm:GetDocument",
+  "ssm:DescribeDocument",
+  "ssm:GetManifest",
+  "ssm:ListAssociations",
+  "ssm:ListInstanceAssociations",
+  "ssm:PutInventory",
+  "ssm:PutComplianceItems",
+  "ssm:PutConfigurePackageResult",
+  "ssm:UpdateAssociationStatus",
+  "ssm:UpdateInstanceAssociationStatus",
+  "ssm:UpdateInstanceInformation",
+  "ssmmessages:CreateControlChannel",
+  "ssmmessages:CreateDataChannel",
+  "ssmmessages:OpenControlChannel",
+  "ssmmessages:OpenDataChannel",
+  "ec2messages:AcknowledgeMessage",
+  "ec2messages:DeleteMessage",
+  "ec2messages:FailMessage",
+  "ec2messages:GetEndpoint",
+  "ec2messages:GetMessages",
+  "ec2messages:SendReply",
+] as const;
 
 /** Section 6 routes; all go to the api Lambda. */
 const API_ROUTES: ReadonlyArray<readonly [apigwv2.HttpMethod, string]> = [
@@ -173,8 +224,7 @@ export class GovAgentStack extends cdk.Stack {
     const inbound = new sqs.Queue(this, "InboundQueue", {
       ...FIFO_QUEUE,
       queueName: "govagent-inbound.fifo",
-      // 6x the inbound Lambda timeout, the AWS guidance for SQS event sources.
-      visibilityTimeout: Duration.seconds(FUNCTION_TIMEOUT_SECONDS.inbound * 6),
+      visibilityTimeout: Duration.seconds(INBOUND_VISIBILITY_SECONDS),
       deadLetterQueue: { queue: this.deadLetterQueue("InboundDlq", "govagent-inbound-dlq.fifo"), maxReceiveCount: 3 },
     });
 
@@ -352,7 +402,13 @@ export class GovAgentStack extends cdk.Stack {
 
     const role = new iam.Role(this, "BridgeRole", {
       assumedBy: new iam.ServicePrincipal("ec2.amazonaws.com"),
-      managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName("AmazonSSMManagedInstanceCore")],
+      // Not the AWS-managed AmazonSSMManagedInstanceCore: see BRIDGE_SSM_AGENT_ACTIONS.
+      // Resource "*" as in the managed policy: the agent's ssmmessages/ec2messages calls take no ARN.
+      inlinePolicies: {
+        SsmAgent: new iam.PolicyDocument({
+          statements: [new iam.PolicyStatement({ actions: [...BRIDGE_SSM_AGENT_ACTIONS], resources: ["*"] })],
+        }),
+      },
     });
     const allow = (actions: string[], resources: string[]): void => {
       role.addToPolicy(new iam.PolicyStatement({ actions, resources }));

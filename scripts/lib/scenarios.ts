@@ -6,10 +6,13 @@
 // The TASK text holds filled profile values. They are parsed only to build a
 // CONFIRM_SUBMIT summary, and masked there, so the simulator never echoes a
 // full profile value back into the job log or the LLM.
+//
+// Like real Instinct (Appendix B: every reply starts with a prefix), it answers a
+// STOP with a STATUS line, which arrives after the backend has let go of the job.
 
 import { VAULT_PHRASE, type OutboundKind } from "@govagent/shared";
 
-export const SCENARIOS = ["lookup", "otp", "choice", "fail", "captcha"] as const;
+export const SCENARIOS = ["lookup", "otp", "choice", "fail", "captcha", "timeout"] as const;
 export type ScenarioName = (typeof SCENARIOS)[number];
 
 export type SimStep = { type: "text"; text: string } | { type: "image"; label: string };
@@ -20,6 +23,8 @@ export type SimPhase =
   | "await_choice"
   | "await_captcha"
   | "await_confirm"
+  /** timeout scenario: went quiet after opening the site, until told to stop. */
+  | "stuck"
   | "finished"
   | "stopped";
 
@@ -42,11 +47,15 @@ export interface SimState {
   task: TaskInfo | null;
   /** Last DONE / FAILED line, sent again if the backend follows up after the end. */
   finalText: string | null;
+  /** timeout scenario (--late): after the STOP, a DONE and its screenshot still arrive. */
+  late: boolean;
 }
 
 export interface SimReaction {
   state: SimState;
   steps: SimStep[];
+  /** Sent after a delay, once the backend message is dealt with (the late DONE). */
+  late: SimStep[];
 }
 
 export interface SimContext {
@@ -60,10 +69,12 @@ export interface SimMessage {
 }
 
 export const SIM_LAST4 = "4821";
+/** Reply to "Please stop this job." */
+export const STOP_ACK = "STATUS: Stopped as you asked.";
 const FALLBACK_URL = "https://example.gov.in/";
 
-export function initialState(scenario: ScenarioName): SimState {
-  return { scenario, phase: "await_task", task: null, finalText: null };
+export function initialState(scenario: ScenarioName, opts: { late?: boolean } = {}): SimState {
+  return { scenario, phase: "await_task", task: null, finalText: null, late: opts.late ?? false };
 }
 
 /** True once the job is over from the simulator's side (DONE / FAILED sent, or told to stop). */
@@ -148,8 +159,14 @@ function lookupDone(state: SimState, ctx: SimContext): string {
   });
 }
 
-function to(state: SimState, phase: SimPhase, steps: SimStep[], finalText: string | null = state.finalText): SimReaction {
-  return { state: { ...state, phase, finalText }, steps };
+function to(
+  state: SimState,
+  phase: SimPhase,
+  steps: SimStep[],
+  finalText: string | null = state.finalText,
+  late: SimStep[] = [],
+): SimReaction {
+  return { state: { ...state, phase, finalText }, steps, late };
 }
 
 /** Replies to a new TASK, per scenario. */
@@ -184,16 +201,28 @@ function start(state: SimState, ctx: SimContext): SimReaction {
         text("NEED_INPUT[CAPTCHA]: I couldn't read the captcha after 2 tries. Screenshot attached."),
         image("captcha"),
       ]);
+    case "timeout":
+      // Silent after this: the backend's 10-minute silence timeout ends the job with a STOP.
+      return to(state, "stuck", [opening]);
   }
+}
+
+/** Acknowledges a STOP. A stuck timeout job with --late finishes anyway: its DONE and screenshot come later. */
+function stop(state: SimState, ctx: SimContext): SimReaction {
+  if (state.phase === "stuck" && state.late) {
+    return to(state, "stopped", [text(STOP_ACK)], state.finalText, [text(lookupDone(state, ctx)), image("result")]);
+  }
+  return to(state, "stopped", [text(STOP_ACK)]);
 }
 
 /** Next state and replies for one message from the backend. */
 export function react(state: SimState, msg: SimMessage, ctx: SimContext): SimReaction {
-  if (msg.kind === "STOP") return to(state, "stopped", []);
-  if (msg.kind === "TASK") return start({ ...initialState(state.scenario), task: parseTask(msg.text) }, ctx);
+  if (msg.kind === "STOP") return stop(state, ctx);
+  if (msg.kind === "TASK") return start({ ...initialState(state.scenario, { late: state.late }), task: parseTask(msg.text) }, ctx);
 
   switch (state.phase) {
     case "await_task":
+    case "stuck":
     case "stopped":
       return to(state, state.phase, []);
     case "await_otp":
