@@ -23,8 +23,8 @@ Re-run any time with `scripts/preflight.sh` (read-only, plus one tiny Converse c
 | Bedrock test call | **Blocked.** First attempt: "Your account is currently being verified". Minutes later: `ValidationException: Operation not allowed` for every model, Nova included. |
 | Cause | Every Bedrock tokens-per-minute quota on this account is **0** (AWS default is 2M-6M). Account-specific restriction, typical for a new account. Nova is also 0, so the Nova fallback does not help. |
 | Anthropic use-case form | Not submitted (`GetUseCaseForModelAccess`: "You have not filled out the request form"). |
-| CDK bootstrap | Not bootstrapped. Waiting for approval. |
-| Budgets | None. Waiting for an email address and approval. |
+| CDK bootstrap | **Done** (user approved). `CDKToolkit` stack `CREATE_COMPLETE` in `ap-south-1`, bootstrap version 33. |
+| Budgets | Skipped for now (user's choice). |
 
 Relevant quota codes (Service Quotas, service `bedrock`, region `ap-south-1`):
 
@@ -34,7 +34,7 @@ Relevant quota codes (Service Quotas, service `bedrock`, region `ap-south-1`):
 
 ## Changes to PRD defaults (from Phase 0)
 
-- **Router model:** the `apac.` Claude Sonnet default no longer exists. New order: `in.anthropic.claude-sonnet-5` (stays in India, regional price about 10% above global), then `global.anthropic.claude-sonnet-5-5`, then `apac.amazon.nova-pro-v1:0`. Final choice is made when a test call succeeds. List price (USD per million tokens): Sonnet 5 / 5.5 global 2 in, 10 out; India regional 2.2 in, 11 out.
+- **Router model:** the `apac.` Claude Sonnet default no longer exists. New order: `in.anthropic.claude-sonnet-5` (stays in India, regional price about 10% above global), then `global.anthropic.claude-sonnet-5-5`, then `apac.amazon.nova-pro-v1:0`. **User chose `in.anthropic.claude-sonnet-5`** as `ROUTER_MODEL_ID`, pending a successful test call. List price (USD per million tokens): Sonnet 5 / 5.5 global 2 in, 10 out; India regional 2.2 in, 11 out.
 - **Lambda runtime:** PRD says Node.js 20, but `nodejs20.x` is no longer a supported Lambda runtime. Use `nodejs24.x` (supported until April 2028) for Lambdas and Node 24 on the bridge EC2. Local tooling on Node 22 is fine.
 
 ## Open questions for the user
@@ -44,10 +44,9 @@ Relevant quota codes (Service Quotas, service `bedrock`, region `ap-south-1`):
 3. Saving details given in chat to the profile. Proposed (a): the planner returns extracted field values and code saves them. Alternative (b): only via `PUT /profile` or a CLI `/set` command.
 4. Leak check: match prefixes and codes as uppercase whole words, and `Instinct`/`router`/`JSON` as whole words, to avoid blocking normal text. Pending approval.
 5. Queues: make inbound FIFO too (stops two Instinct messages updating one job at the same time); use a unique dedup ID per outbound message instead of content-based dedup. Pending approval.
-6. Email for the $25/month budget alert.
+6. $25/month budget alert: user skipped it for now. Revisit before Phase 2 deploys anything that runs all the time (EC2).
 7. Demo portal details (needed by Phase 6; earlier is better).
-8. Bedrock: submit the Anthropic use-case form, and get the zero quotas raised (Service Quotas request or AWS Support case).
-9. Approval to run `cdk bootstrap aws://<account>/ap-south-1`.
+8. Bedrock: the user submits the Anthropic use-case form. Quotas: user chose to wait a few hours in case AWS lifts them after verification, then re-run `scripts/preflight.sh`. If still 0, file Service Quotas requests (200,000 tokens/min for `L-D4FBCF4E`, and `L-C0326783` as backup) or open a support case.
 
 ## Default assumptions (apply unless the user objects)
 
