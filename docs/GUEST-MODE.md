@@ -25,8 +25,14 @@ Owners can read and use everything, including guest records (for support).
 
 ## What a guest task may do
 
-- **Lookups only.** In planning (engine), a guest's ready plan is accepted only if its flow contains none of `LOGIN_PASSWORD`, `LOGIN_OTP`, `SUBMIT`, `UPLOAD`, `PAY_HANDOFF` and its task_type is `INFO` or `STATUS_CHECK`. Otherwise no job is created and the user gets the `guest_lookup_only` template. Clarify / out_of_scope answers work as for owners.
-- **Defence in depth during the job.** If Instinct sends `NEED_INPUT[OTP]`, `NEED_INPUT[CONSENT]`, `NEED_INPUT[PAYMENT]`, `NEED_INPUT[CONFIRM_SUBMIT]` or `PAYMENT_READY` on a guest job (including OTP/captcha requests detected under other labels), the job ends `ABORTED` with failure code `GUEST_LIMIT`, Instinct is told to stop, and the user gets `guest_lookup_only`. `NEED_INPUT[CAPTCHA]` stays allowed (public pages show captchas; the answer is not personal).
+Owner's decision (2026-11-30): visitors should be able to do "challan" style checks with their own details, not only pure lookups. The line that matters: the owner's accounts, logins and vault (Aadhaar) are never used for a visitor.
+
+- **Checks with the visitor's own details are allowed**: e-challan status by vehicle or challan number, application/complaint status by reference number, bill status by consumer number, helplines, office details, how to apply. In planning (engine) a guest's ready plan is accepted only if:
+  - task_type is `INFO` or `STATUS_CHECK`, and
+  - its flow contains none of `LOGIN_PASSWORD`, `LOGIN_OTP`, `SUBMIT`, `UPLOAD` (`PAY_HANDOFF` is allowed: the visitor pays themselves through the official link), and
+  - fields_needed contains no vault-only field (Aadhaar, PAN, passport, voter ID, driving licence, incl. aliases): the vault holds the owner's IDs.
+  Otherwise no job is created and the user gets the `guest_lookup_only` template. Clarify / out_of_scope answers work as for owners. Details a visitor types (e.g. a vehicle number) are saved on their own guest profile like any user's.
+- **Defence in depth during the job.** If Instinct sends `NEED_INPUT[OTP]`, `NEED_INPUT[CONSENT]` or `NEED_INPUT[CONFIRM_SUBMIT]` on a guest job (including an OTP request detected under another label), the job ends `ABORTED` with failure code `GUEST_LIMIT`, Instinct is told to stop, and the user gets `guest_lookup_only`. `NEED_INPUT[CAPTCHA]` is allowed (the visitor reads it). `NEED_INPUT[PAYMENT]` / `PAYMENT_READY` are allowed and handled exactly as for owners: a payment handoff message with the official link; nobody pays on the visitor's behalf.
 - Jobs carry `guest: true` (copied from the user at job creation).
 
 ## Limits (code constants in packages/shared/src/constants.ts, `GUEST_LIMITS`)
@@ -48,7 +54,7 @@ Quota items live in the `govagent-job-events` table under the pseudo job id `QUO
 
 ## New fixed user messages (packages/shared/src/extra-templates.ts)
 
-- `guest_lookup_only` (en): "In this public demo I can look things up on government websites for you, like a helpline number, office details or how to apply for something. Filing, logging in and payments aren't available here." Hinglish: "Is public demo mein main government websites pe jaankari dhoondh sakta hoon, jaise helpline number, office ki details ya apply karne ka tareeka. Filing, login aur payment yahan available nahi hai."
+- `guest_lookup_only` (en): "In this public demo I can look things up and check things for you on government websites, like a challan, an application status or a helpline number. Filing, logging in to accounts and anything needing Aadhaar or other ID numbers aren't available here." Hinglish: "Is public demo mein main government websites pe cheezein check kar sakta hoon, jaise challan, application status ya helpline number. Filing, account login aur Aadhaar ya doosre ID numbers wale kaam yahan available nahi hain."
 - `guest_limit` (en): "The public demo has reached today's limit. Please try again tomorrow." Hinglish: "Public demo ki aaj ki limit poori ho gayi hai. Kal phir try karna."
 
 Both must pass the leak check (there is a test that renders every fixed template).
