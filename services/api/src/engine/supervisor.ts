@@ -180,7 +180,7 @@ async function applyDecision(
   // Code-enforced limit (Section 5.3), whatever the LLM said.
   const forced =
     decision.action === "reply_to_agent" && !keepTrying && job.counters.routerExchanges >= LIMITS.maxRouterExchanges;
-  const effect = effectOf(decision, ctx, forced);
+  const effect = effectOf(decision, ctx, forced, job.guest === true);
 
   const now = isoNow(deps);
   const current =
@@ -231,13 +231,17 @@ async function applyDecision(
   }
 }
 
-function effectOf(decision: SupervisorOutput, ctx: Ctx, forced: boolean): Effect {
+function effectOf(decision: SupervisorOutput, ctx: Ctx, forced: boolean, guest: boolean): Effect {
   if (forced) {
     return { kind: "ask", text: renderExtraTemplate("stuck", ctx.language), from: "system", meta: { forced: true } };
   }
   switch (decision.action) {
     case "reply_to_agent": {
       const filled = fillPlaceholders(decision.to_agent, ctx.profile);
+      // A visitor's job never touches the vault (it holds the owner's IDs): stop instead.
+      if (guest && (filled.vault.length > 0 || /\bvault\b/i.test(filled.text))) {
+        return { kind: "abort", text: renderExtraTemplate("guest_lookup_only", ctx.language) };
+      }
       // Never send a half-filled reply: ask the user for the details first.
       return filled.missing.length > 0
         ? {

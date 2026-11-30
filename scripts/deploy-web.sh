@@ -8,7 +8,8 @@
 #
 # Usage (from the repo root, with AWS credentials): npm run deploy:web
 # The app is built WITHOUT an API key (web/.env has only the address): visitors
-# get the Connect screen or the offline demo. Never put the key in web/.env.
+# get the public (guest) version; the owner pastes the key in Settings. Never put
+# the key in web/.env.
 set -euo pipefail
 
 REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-ap-south-1}}"

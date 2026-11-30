@@ -336,7 +336,9 @@ export class GovAgentStack extends cdk.Stack {
     // HttpApi has no throttle prop for its auto-created stage, so set it on the CfnStage.
     const stage = httpApi.defaultStage?.node.defaultChild;
     if (!(stage instanceof apigwv2.CfnStage)) throw new Error("HTTP API default stage was not created");
-    stage.defaultRouteSettings = { throttlingRateLimit: 10, throttlingBurstLimit: 20 };
+    // Shared by the owner and all public guests, so set high enough that visitors polling (every 2-7 s
+    // per open chat) do not lock the owner out. Writes are also capped per guest IP (GUEST_LIMITS).
+    stage.defaultRouteSettings = { throttlingRateLimit: 30, throttlingBurstLimit: 60 };
 
     // Plain String parameters. The SecureStrings (/govagent/api-key, /govagent/gemini-api-key)
     // are created outside CloudFormation, which cannot create SecureStrings.

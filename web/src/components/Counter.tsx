@@ -55,7 +55,7 @@ export function Counter({
 }) {
   const { t, s, lang, ui } = useI18n();
   const { api, access, user, chats, updateChat, prefs } = useSession();
-  // The public version only looks things up, so its sample slips are lookups too.
+  // The public version has its own sample slips: tasks a visitor can do with their own details.
   const guest = access === "guest";
   const categories = guest ? s.guest_categories : s.categories;
   const [text, setText] = useState("");
@@ -79,7 +79,7 @@ export function Counter({
       const running = chatsRef.current.filter((c) => c.lastJobId && c.lastStatus && !isTerminal(c.lastStatus)).slice(0, 5);
       await Promise.allSettled(
         running.map(async (c) => {
-          const job = await api.getJob(c.lastJobId!);
+          const job = await api.getJob(c.lastJobId!, c.conversationId);
           if (!alive) return;
           if (job.status === "WAITING_USER" && c.lastStatus !== "WAITING_USER" && soundRef.current) chime("need");
           updateChat(c.conversationId, {

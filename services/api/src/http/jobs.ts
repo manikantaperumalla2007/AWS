@@ -6,6 +6,7 @@
 // check relies on that body).
 
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
+import type { JobRecord } from "@govagent/shared";
 import type { JobEventsResponse } from "../lib/api-types.js";
 import { DEDUP_JOB_ID, QUOTA_JOB_ID } from "../lib/ports.js";
 import type { RouteHandler } from "./app.js";
@@ -28,10 +29,20 @@ function jobIdParam(event: APIGatewayProxyEventV2): string {
   return jobId;
 }
 
+/**
+ * Job ids are short (read out in WhatsApp) and so guessable; guests' jobs hold their
+ * own details (a vehicle number, a challan screenshot). So a guest must also name the
+ * job's conversation (?conversationId=, an unguessable uuid only their browser has).
+ */
+function guestOwnsJob(event: APIGatewayProxyEventV2, job: JobRecord | null): job is JobRecord {
+  const conversationId = event.queryStringParameters?.["conversationId"];
+  return job !== null && job.guest === true && typeof conversationId === "string" && conversationId === job.conversationId;
+}
+
 export const getJob: RouteHandler = async (event, deps, caller) => {
   const jobId = jobIdParam(event);
   const job = await deps.store.getJob(jobId);
-  if (!mayUse(caller, job)) throw notFound("job");
+  if (!mayUse(caller, job) || (caller.kind === "guest" && !guestOwnsJob(event, job))) throw notFound("job");
   return json(200, await toJobResponse(job, deps.presigner));
 };
 
@@ -43,7 +54,7 @@ export const getJob: RouteHandler = async (event, deps, caller) => {
 export const listJobEvents: RouteHandler = async (event, deps, caller) => {
   const jobId = jobIdParam(event);
   const after = afterParam(event);
-  if (caller.kind === "guest" && !mayUse(caller, await deps.store.getJob(jobId))) throw notFound("job");
+  if (caller.kind === "guest" && !guestOwnsJob(event, await deps.store.getJob(jobId))) throw notFound("job");
   const records = await deps.store.listEvents(jobId, { afterSk: after, limit: EVENT_PAGE_SIZE });
   const body: JobEventsResponse = {
     jobId,

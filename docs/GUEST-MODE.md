@@ -19,21 +19,35 @@ So: the hosted app opens straight into a live chat for anyone, with no key, whil
 | `POST /conversations` | Only with a guest user id (owner's user -> 404). Conversation stored with `guest: true`. Rate limited per IP. |
 | `POST /conversations/{id}/messages` | Only on a guest conversation (owner's -> 404). Rate limited per IP and globally (before anything is saved or invoked; over the limit -> `429 {"error":"rate limited"}` ). The api Lambda passes the caller's IP to the process Lambda as `guestIp`. |
 | `GET /conversations/{id}/messages` | Only on a guest conversation (owner's -> 404). |
-| `GET /jobs/{jobId}`, `GET /jobs/{jobId}/events` | Only for a job with `guest: true`; any other job id (owner's jobs, UNASSIGNED, DEDUP, QUOTA, unknown) -> `404 {"error":"job not found"}` (the same body the app's connection check expects for an unknown id). Owner jobs can hold screenshots of filled forms: guests must never read them. |
+| `GET /jobs/{jobId}`, `GET /jobs/{jobId}/events` | Only for a job with `guest: true` **and** with `?conversationId=<the job's conversation>`: job ids are short (J + 5 characters) and guessable, conversation ids are random UUIDs only that visitor's browser holds. Anything else (no or another conversationId, owner's jobs, UNASSIGNED, DEDUP, QUOTA, unknown) -> `404 {"error":"job not found"}`. |
 
 Owners can read and use everything, including guest records (for support).
 
 ## What a guest task may do
 
-Owner's decision (2026-11-30): visitors should be able to do "challan" style checks with their own details, not only pure lookups. The line that matters: the owner's accounts, logins and vault (Aadhaar) are never used for a visitor.
+Owner's decisions (2026-11-30): visitors must be able to do real tasks with their own details ("challan, electricity complaint ... if it's not working for people then what's the use"), "maybe not for Aadhaar". The line that matters: the owner's vault (Aadhaar, PAN, ...), passwords and accounts are never used for a visitor, and a visitor's text never reaches Instinct as instructions.
 
-- **Checks with the visitor's own details are allowed**: e-challan status by vehicle or challan number, application/complaint status by reference number, bill status by consumer number, helplines, office details, how to apply. In planning (engine) a guest's ready plan is accepted only if:
-  - task_type is `INFO` or `STATUS_CHECK`, and
-  - its flow contains none of `LOGIN_PASSWORD`, `LOGIN_OTP`, `SUBMIT`, `UPLOAD` (`PAY_HANDOFF` is allowed: the visitor pays themselves through the official link), and
-  - fields_needed contains no vault-only field (Aadhaar, PAN, passport, voter ID, driving licence, incl. aliases): the vault holds the owner's IDs.
-  Otherwise no job is created and the user gets the `guest_lookup_only` template. Clarify / out_of_scope answers work as for owners. Details a visitor types (e.g. a vehicle number) are saved on their own guest profile like any user's.
-- **Defence in depth during the job.** If Instinct sends `NEED_INPUT[OTP]`, `NEED_INPUT[CONSENT]` or `NEED_INPUT[CONFIRM_SUBMIT]` on a guest job (including an OTP request detected under another label), the job ends `ABORTED` with failure code `GUEST_LIMIT`, Instinct is told to stop, and the user gets `guest_lookup_only`. `NEED_INPUT[CAPTCHA]` is allowed (the visitor reads it). `NEED_INPUT[PAYMENT]` / `PAYMENT_READY` are allowed and handled exactly as for owners: a payment handoff message with the official link; nobody pays on the visitor's behalf.
-- Jobs carry `guest: true` (copied from the user at job creation).
+**Allowed:** e-challan checks by vehicle number, complaints (e.g. electricity), application/complaint status by reference number, bill checks by consumer number, helplines, how to apply. OTPs go to the visitor's own phone (the visitor typed the mobile number); captchas; consent and submit confirmations answered by the visitor; payment handoff (the visitor pays through the official link, nobody pays for them).
+
+**Planning (engine).** A guest's ready plan is accepted only if:
+- task_type is `INFO`, `STATUS_CHECK`, `COMPLAINT` or `APPLICATION` (not `UPDATE_DETAILS`), and
+- its flow contains neither `LOGIN_PASSWORD` nor `UPLOAD`, and
+- fields_needed contains no vault-only field (Aadhaar, PAN, passport, voter ID, driving licence, incl. aliases), and
+- none of goal, steps, free_text (labels and values) or expected_output mentions the vault or an ID (`vault`, Aadhaar, PAN, EPIC, passport, voter ID, driving licence, "saved id"): the planner copies the visitor's wording into those, so "the EPIC saved in your vault" must not get through.
+
+Otherwise no job is created and the user gets `guest_lookup_only`. Clarify / out_of_scope answers work as for owners.
+
+**One guest job at a time.** If the Instinct lock holder or any QUEUED job is a guest job, a new guest plan gets `guest_busy` and no job (no quota taken). Owner jobs always start before queued guest jobs.
+
+**During a guest job.**
+- Every task message carries `GUEST_VAULT_RULE` ("VAULT: do not use anything saved in your vault for this job ...").
+- OTP / captcha replies are forwarded as the **bare code only** (`extractCode`: OTP = exactly one 4-8 digit number; captcha = one short alphanumeric word, or exactly one code token). Anything else is never forwarded: the prompt stays open and the user gets `guest_code_only`. (Owners' replies are forwarded as before.)
+- `NEED_INPUT[CONFIRM_SUBMIT]` becomes a CONSENT prompt to the visitor (`guest_confirm_submit`, quoting Instinct's summary); their yes/no is forwarded as the fixed consent sentence. No LLM call.
+- A supervisor `reply_to_agent` that uses a vault field or mentions the vault ends the guest job with `guest_lookup_only`.
+- A guest job waiting on the visitor times out after 5 minutes (`GUEST_WAITING_USER_MS`), not 15: it holds the owner's only Instinct.
+- Jobs carry `guest: true` (copied at job creation).
+
+**Residual risk (accepted for Round 1):** a visitor's free-text answer to a router question goes through the supervisor LLM, which may paraphrase it to Instinct; the vault check above and the rulebook guardrails apply. Instinct's vault holds the owner's IDs; the strongest fix is a separate Instinct profile without a vault for guests.
 
 ## Limits (code constants in packages/shared/src/constants.ts, `GUEST_LIMITS`)
 
@@ -54,7 +68,10 @@ Quota items live in the `govagent-job-events` table under the pseudo job id `QUO
 
 ## New fixed user messages (packages/shared/src/extra-templates.ts)
 
-- `guest_lookup_only` (en): "In this public demo I can look things up and check things for you on government websites, like a challan, an application status or a helpline number. Filing, logging in to accounts and anything needing Aadhaar or other ID numbers aren't available here." Hinglish: "Is public demo mein main government websites pe cheezein check kar sakta hoon, jaise challan, application status ya helpline number. Filing, account login aur Aadhaar ya doosre ID numbers wale kaam yahan available nahi hain."
+- `guest_lookup_only` (en): "In the public version I can't do this one: it needs an ID number like Aadhaar, a password login or a document upload. I can check a challan, file a complaint or check a status using your own details." (+ Hinglish)
+- `guest_confirm_submit`: 'Before I submit, please check these details: "{text}". Reply yes to submit, or no to stop.' (+ Hinglish)
+- `guest_code_only`: "Please send only the code, with no other words." (+ Hinglish)
+- `guest_busy`: "The public version is busy with another visitor's request right now. Please try again in a few minutes." (+ Hinglish)
 - `guest_limit` (en): "The public demo has reached today's limit. Please try again tomorrow." Hinglish: "Public demo ki aaj ki limit poori ho gayi hai. Kal phir try karna."
 
 Both must pass the leak check (there is a test that renders every fixed template).
@@ -63,6 +80,7 @@ Both must pass the leak check (there is a test that renders every fixed template
 
 - With no key configured (no `VITE_GOVAGENT_API_KEY`, nothing saved), the app connects as a **live guest** automatically: no Connect screen. `HttpApi` omits the `x-api-key` header when the key is empty.
 - Settings keeps a way to switch: "Owner access" (paste a key; stored in this browser only, as today), "Use the public version" (drop the key), and "Try the offline demo".
-- The guest experience says what it can do: a short line near the composer or in the empty state, in the three UI languages, e.g. "Public demo: I can look up information on government websites. Filing, logins and payments need the owner's version." Example prompts suited to lookups.
+- The guest experience says what it can do (`guest_hint`, three UI languages): challans, complaints and status checks with the visitor's own details; nothing needing an ID number, a password login or an upload. Example prompts include a challan check.
+- Guest chats are private without a login: user and conversation ids are random UUIDs kept only in that browser (`saathi.guest.*` in localStorage), and job reads send `?conversationId=`. Clearing the browser's site data loses the chats.
 - Show `429 rate limited` as a friendly "Too many messages for now, please try again later" instead of a generic error.
 - No API key anywhere in the repo or the built site.

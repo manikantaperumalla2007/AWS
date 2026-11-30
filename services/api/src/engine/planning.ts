@@ -8,6 +8,7 @@ import {
   buildPlanningInput,
   callJson,
   detectLanguage,
+  isVaultOnlyField,
   newJobId,
   redactIds,
   trustedSite,
@@ -41,13 +42,44 @@ function userLanguage(chat: ChatLine[]): Language {
   return detectLanguage(chat.filter((l) => l.role === "user").slice(-LANGUAGE_LINES).map((l) => l.text));
 }
 
-/** Flow steps a guest job may never take: they act on the owner's WhatsApp-linked accounts or someone's data. */
-const GUEST_FORBIDDEN_STEPS: ReadonlySet<string> = new Set(["LOGIN_PASSWORD", "LOGIN_OTP", "SUBMIT", "UPLOAD", "PAY_HANDOFF"]);
-const GUEST_TASK_TYPES: ReadonlySet<string> = new Set(["INFO", "STATUS_CHECK"]);
+/**
+ * Public guest mode (docs/GUEST-MODE.md): visitors may run real tasks with their OWN
+ * details (an OTP goes to their own phone, they confirm before anything is submitted,
+ * they pay themselves through the official link). Never for a visitor: password
+ * logins and uploads (passwords and documents would travel through chat and
+ * WhatsApp), changing account details, and any vault-only ID (Instinct's vault
+ * holds the owner's Aadhaar).
+ */
+const GUEST_FORBIDDEN_STEPS: ReadonlySet<string> = new Set(["LOGIN_PASSWORD", "UPLOAD"]);
+const GUEST_TASK_TYPES: ReadonlySet<string> = new Set(["INFO", "STATUS_CHECK", "COMPLAINT", "APPLICATION"]);
 
-/** A guest's plan is accepted only as a lookup: INFO / STATUS_CHECK with no login, submit, upload or payment. */
-export function isGuestLookup(plan: PlanningOutput): boolean {
-  return GUEST_TASK_TYPES.has(plan.task_type) && !plan.flow.some((s) => GUEST_FORBIDDEN_STEPS.has(s));
+/**
+ * Words that point Instinct at an ID in its vault (the owner's IDs). Checked on every
+ * text of a guest plan that goes into the task, not only fields_needed: the planner
+ * copies the visitor's wording into goal, steps and free text.
+ */
+const GUEST_VAULT_WORDS =
+  /\bvault\b|aadh?aa?r|\badhar\b|\bpan\b|\bepic\b|passport|voter\s*id|driving\s*licen[cs]e|\bDL\s*(no|number)\b|saved\s+id/i;
+
+function mentionsVault(plan: PlanningOutput): boolean {
+  const texts = [plan.goal, plan.expected_output, ...plan.steps, ...Object.keys(plan.free_text), ...Object.values(plan.free_text)];
+  return texts.some((t) => GUEST_VAULT_WORDS.test(t));
+}
+
+export function isGuestAllowed(plan: PlanningOutput): boolean {
+  return (
+    GUEST_TASK_TYPES.has(plan.task_type) &&
+    !plan.flow.some((s) => GUEST_FORBIDDEN_STEPS.has(s)) &&
+    !plan.fields_needed.some((f) => isVaultOnlyField(f)) &&
+    !mentionsVault(plan)
+  );
+}
+
+/** One guest job at a time (queued or running): guests share the owner's only Instinct. */
+async function guestJobInFlight(deps: EngineDeps): Promise<boolean> {
+  const holder = await deps.store.getLockHolder();
+  if (holder && (await deps.store.getJob(holder))?.guest === true) return true;
+  return (await deps.store.jobsByStatus("QUEUED", 25)).some((j) => j.guest === true);
 }
 
 /**
@@ -101,7 +133,7 @@ export async function planAndStart(
     return;
   }
   const guest = isGuest(conversation, user);
-  if (guest && !isGuestLookup(plan)) {
+  if (guest && !isGuestAllowed(plan)) {
     // Checked before details are asked for or extracted: this task never runs here.
     deps.log.info("guest plan refused", { conversationId, task_type: plan.task_type });
     await sayToUser(deps, ctx, renderExtraTemplate("guest_lookup_only", plan.language));
@@ -118,6 +150,11 @@ export async function planAndStart(
     return;
   }
 
+  if (guest && (await guestJobInFlight(deps))) {
+    deps.log.info("guest job refused: another guest job in flight", { conversationId });
+    await sayToUser(deps, ctx, renderExtraTemplate("guest_busy", plan.language));
+    return;
+  }
   // Every guest job is a task on the owner's WhatsApp account: per-IP, then all-guests daily limit.
   if (guest && !(await consumeGuestQuota(store, guestIp ?? UNKNOWN_IP, "jobs", isoNow(deps)))) {
     deps.log.info("guest job limit reached", { conversationId });

@@ -25,17 +25,17 @@ describe("guest templates", () => {
 
   it("say what the spec says, in English and Hinglish (also for hi)", () => {
     expect(renderExtraTemplate("guest_lookup_only", "en")).toBe(
-      "In this public demo I can look things up on government websites for you, like a helpline number, office details or how to apply for something. Filing, logging in and payments aren't available here.",
+      "In the public version I can't do this one: it needs an ID number like Aadhaar, a password login or a document upload. I can check a challan, file a complaint or check a status using your own details.",
     );
     expect(renderExtraTemplate("guest_lookup_only", "hinglish")).toBe(
-      "Is public demo mein main government websites pe jaankari dhoondh sakta hoon, jaise helpline number, office ki details ya apply karne ka tareeka. Filing, login aur payment yahan available nahi hai.",
+      "Public version mein ye kaam nahi ho sakta: isme Aadhaar jaisa ID number, password login ya document upload chahiye. Main aapki apni details se challan check, complaint ya status check kar sakta hoon.",
     );
     expect(renderExtraTemplate("guest_limit", "en")).toBe("The public demo has reached today's limit. Please try again tomorrow.");
     expect(renderExtraTemplate("guest_limit", "hi")).toBe("Public demo ki aaj ki limit poori ho gayi hai. Kal phir try karna.");
   });
 
   it.each(["en", "hinglish"] as const)("pass the leak check (%s)", (language) => {
-    for (const key of ["guest_lookup_only", "guest_limit"] as const) {
+    for (const key of ["guest_lookup_only", "guest_limit", "guest_code_only", "guest_busy"] as const) {
       expect(checkLeak(renderExtraTemplate(key, language))).toEqual({ blocked: false, matches: [] });
     }
   });

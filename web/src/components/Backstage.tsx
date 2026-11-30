@@ -88,7 +88,7 @@ export function Backstage({
   const jobId = picked && jobs[picked] ? picked : latestJobId;
   const job = jobId ? jobs[jobId] : undefined;
   const live = open && !!job && !isTerminal(job.status);
-  const events = useJobEvents(api, open ? jobId : null, live);
+  const events = useJobEvents(api, open ? jobId : null, live, job?.conversationId);
   const jobList = useMemo(() => Object.values(jobs).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [jobs]);
   const rows = useMemo(() => {
     if (view === "technical") return events.map((e) => ({ e, text: null as string | null }));

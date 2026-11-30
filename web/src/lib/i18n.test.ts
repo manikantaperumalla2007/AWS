@@ -28,12 +28,13 @@ describe("guest-mode strings", () => {
 });
 
 describe("guest example prompts", () => {
-  it("are lookups, including the two from the spec", () => {
+  it("are tasks a visitor can do with their own details, including the two from the spec", () => {
     const items = DICTS.en.guest_categories.flatMap((c) => c.items);
     expect(items).toContain("What is the electricity complaint number in Hyderabad?");
     expect(items).toContain("How do I apply for a new ration card in Telangana?");
-    // Nothing that would need a login, an OTP, a filing or a payment.
-    for (const i of items) expect(i).not.toMatch(/\b(pay|payment|bill|otp|login|log in|submit|file|status)\b/i);
+    expect(items).toContain("Check pending traffic challans on my vehicle");
+    // Nothing that would need an ID number, a password login, an upload or a payment.
+    for (const i of items) expect(i).not.toMatch(/\b(pay|payment|aadhaar|pan|password|login|log in|upload)\b/i);
   });
 
   it("exist in every language with the same services", () => {

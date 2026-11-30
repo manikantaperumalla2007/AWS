@@ -16,6 +16,9 @@ export const EXTRA_TEMPLATE_KEYS = [
   "final_failed",
   "guest_lookup_only",
   "guest_limit",
+  "guest_confirm_submit",
+  "guest_code_only",
+  "guest_busy",
 ] as const;
 export type ExtraTemplateKey = (typeof EXTRA_TEMPLATE_KEYS)[number];
 
@@ -31,8 +34,11 @@ const EXTRA_TEMPLATES_EN: Record<ExtraTemplateKey, string> = {
   final_failed: "I couldn't finish this on the website. Message me when you want me to try again.",
   // Public guest mode (docs/GUEST-MODE.md).
   guest_lookup_only:
-    "In this public demo I can look things up on government websites for you, like a helpline number, office details or how to apply for something. Filing, logging in and payments aren't available here.",
+    "In the public version I can't do this one: it needs an ID number like Aadhaar, a password login or a document upload. I can check a challan, file a complaint or check a status using your own details.",
   guest_limit: "The public demo has reached today's limit. Please try again tomorrow.",
+  guest_confirm_submit: 'Before I submit, please check these details: "{text}". Reply yes to submit, or no to stop.',
+  guest_code_only: "Please send only the code, with no other words.",
+  guest_busy: "The public version is busy with another visitor's request right now. Please try again in a few minutes.",
 };
 
 const EXTRA_TEMPLATES_HINGLISH: Record<ExtraTemplateKey, string> = {
@@ -46,8 +52,11 @@ const EXTRA_TEMPLATES_HINGLISH: Record<ExtraTemplateKey, string> = {
   final_done_no_ref: "Ho gaya. Screenshots aapke records ke liye bheje hain.",
   final_failed: "Website pe ye kaam poora nahi ho paaya. Jab dobara try karna ho, message kar dena.",
   guest_lookup_only:
-    "Is public demo mein main government websites pe jaankari dhoondh sakta hoon, jaise helpline number, office ki details ya apply karne ka tareeka. Filing, login aur payment yahan available nahi hai.",
+    "Public version mein ye kaam nahi ho sakta: isme Aadhaar jaisa ID number, password login ya document upload chahiye. Main aapki apni details se challan check, complaint ya status check kar sakta hoon.",
   guest_limit: "Public demo ki aaj ki limit poori ho gayi hai. Kal phir try karna.",
+  guest_confirm_submit: 'Submit karne se pehle ye details check kar lijiye: "{text}". Submit karna hai to yes likhiye, rokna hai to no.',
+  guest_code_only: "Sirf code bhejiye, aur kuch mat likhiye.",
+  guest_busy: "Public version abhi kisi aur visitor ka kaam kar raha hai. Kuch minute baad phir try kijiye.",
 };
 
 export function renderExtraTemplate(

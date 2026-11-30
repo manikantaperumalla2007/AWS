@@ -118,6 +118,8 @@ export const GUEST_LIMITS = {
   jobs: { perIp: 3, all: 30 },
 } as const;
 export type GuestQuota = keyof typeof GUEST_LIMITS;
+/** A guest job ends sooner when the visitor stops answering: it holds the owner's only Instinct. */
+export const GUEST_WAITING_USER_MS = 5 * 60_000;
 
 /** Router call settings (Phase 1). */
 export const LLM_DEFAULTS = {

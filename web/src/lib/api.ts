@@ -76,11 +76,16 @@ export class HttpApi implements Api {
     const q = after ? `?after=${encodeURIComponent(after)}` : "";
     return this.request<ListMessagesResponse>("GET", `/conversations/${encodeURIComponent(conversationId)}/messages${q}`);
   }
-  getJob(jobId: string) {
-    return this.request<JobResponse>("GET", `/jobs/${encodeURIComponent(jobId)}`);
+  // Guests must name the job's conversation (an unguessable id only their browser has).
+  getJob(jobId: string, conversationId?: string) {
+    const q = conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : "";
+    return this.request<JobResponse>("GET", `/jobs/${encodeURIComponent(jobId)}${q}`);
   }
-  listJobEvents(jobId: string, after?: string | null) {
-    const q = after ? `?after=${encodeURIComponent(after)}` : "";
+  listJobEvents(jobId: string, after?: string | null, conversationId?: string) {
+    const params = new URLSearchParams();
+    if (after) params.set("after", after);
+    if (conversationId) params.set("conversationId", conversationId);
+    const q = params.toString() ? `?${params}` : "";
     return this.request<JobEventsResponse>("GET", `/jobs/${encodeURIComponent(jobId)}/events${q}`);
   }
 }

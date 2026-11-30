@@ -1,6 +1,6 @@
 // Who this browser talks to the backend as (docs/GUEST-MODE.md):
 // - owner: the live API with the owner's key (pasted in Settings, or web/.env.local);
-// - guest: the live API with no key at all: the public, lookups-only version;
+// - guest: the live API with no key at all: the public version (limited: no vault IDs, password logins or uploads);
 // - demo:  the scripted offline backend, which never reaches AWS.
 // Kept free of React so the rules can be tested on their own.
 

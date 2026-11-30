@@ -51,8 +51,6 @@ const CONSENT_QUOTE_MAX = 500;
 const NO_REF = "__no_ref__";
 const HELP_LIMIT_REPLY = "Please stop and reply FAILED: UNKNOWN with what you tried.";
 
-/** NEED_INPUT types that end a guest job. CAPTCHA stays allowed: public pages show them and the answer is not personal. */
-const GUEST_FORBIDDEN_NEEDS: ReadonlySet<string> = new Set(["OTP", "CONSENT", "PAYMENT", "CONFIRM_SUBMIT"]);
 
 type CodePendingType = Exclude<JobPending["type"], "ROUTER_QUESTION">;
 type CodeAsk = "OTP" | "CAPTCHA";
@@ -217,8 +215,6 @@ async function onEvent(deps: EngineDeps, ctx: Ctx, jobId: string, event: ParsedE
   // Re-read for each event: an earlier event in the same message may have changed or ended the job.
   const job = await deps.store.getJob(jobId);
   if (!job || !isActive(job.status)) return;
-  const forbidden = job.guest === true ? guestForbidden(event, codeAsk) : null;
-  if (forbidden) return stopGuestJob(deps, ctx, job, forbidden);
   // NEED_INPUT[OTP] / [CAPTCHA], or the same request under another label: never sent to the LLM.
   if (codeAsk) return askOtpOrCaptcha(deps, ctx, job, codeAsk, event.text);
 
@@ -253,6 +249,11 @@ async function onEvent(deps: EngineDeps, ctx: Ctx, jobId: string, event: ParsedE
     case "CONFIRM_SUBMIT": {
       const stage = nextStageToSend(event, job.stagesSent);
       if (stage) await sendStage(deps, ctx, jobId, stage);
+      // A visitor confirms their own submission: the LLM never says "confirm" for them.
+      // Their "yes" goes back as "The user agrees. Continue." (the consent path).
+      if (job.guest === true) {
+        return openPrompt(deps, ctx, jobId, "CONSENT", renderExtraTemplate("guest_confirm_submit", ctx.language, { text: consentQuote(event.text) }));
+      }
       return runSupervisor(deps, jobId, logged);
     }
     case "HELP": {
@@ -275,25 +276,6 @@ async function onEvent(deps: EngineDeps, ctx: Ctx, jobId: string, event: ParsedE
     case "CHOICE":
       return runSupervisor(deps, jobId, logged);
   }
-}
-
-/** What a guest job may not do in this event (e.g. "NEED_INPUT[OTP]"), or null if it may go on. */
-function guestForbidden(event: ParsedEvent, codeAsk: CodeAsk | null): string | null {
-  // Also an OTP asked for under another label (INFO, CHOICE, HELP, untagged).
-  if (codeAsk === "OTP") return "NEED_INPUT[OTP]";
-  if (event.kind === "PAYMENT_READY") return "PAYMENT_READY";
-  if (event.kind === "NEED_INPUT" && GUEST_FORBIDDEN_NEEDS.has(event.needType)) return `NEED_INPUT[${event.needType}]`;
-  return null;
-}
-
-/** Ends a guest job that went beyond a lookup: Instinct is told to stop, the user hears what the demo can do. */
-async function stopGuestJob(deps: EngineDeps, ctx: Ctx, job: JobRecord, what: string): Promise<void> {
-  await logEvent(deps, job.jobId, "system", "GUEST_LIMIT", "Stopped: the public demo only does lookups", { blocked: what });
-  await endJob(deps, job, "ABORTED", {
-    failure: { code: "GUEST_LIMIT", reason: `Public demo: ${what} is not allowed` },
-    stopInstinct: true,
-    toUser: renderExtraTemplate("guest_lookup_only", ctx.language),
-  });
 }
 
 /** Parsed fields for the job log, with echoed profile values masked. */
@@ -364,7 +346,8 @@ async function showCodePrompt(
   // wording (e.g. "router") must not turn the question into "checking something" while
   // the user's next message is taken as the answer.
   const saved = await sayToUser(deps, ctx, text, attachments, { trusted: type === "CONSENT" });
-  await logEvent(deps, jobId, "system", "PROMPTED", saved.text, { type, messageSk: saved.sk, sensitive: true });
+  // Masked: a visitor's confirm prompt lists their own details, which never go in the job log.
+  await logEvent(deps, jobId, "system", "PROMPTED", ctx.mask(saved.text), { type, messageSk: saved.sk, sensitive: true });
 }
 
 /** Shows the pending captcha prompt with `image` (or without one) and restarts its wait. */

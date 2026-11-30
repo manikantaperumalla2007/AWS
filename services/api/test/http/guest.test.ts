@@ -139,11 +139,26 @@ describe("messages", () => {
 describe("jobs", () => {
   const guestJob = () => sampleJob({ jobId: "JGUES7", guest: true });
 
-  it("a guest reads a guest job and its events", async () => {
+  const OWN = { conversationId: "c0ffee00-0000-4000-8000-000000000001" }; // sampleJob's conversation
+
+  it("a guest reads a guest job and its events when it names the job's conversation", async () => {
     const h = setup();
     await h.store.createJob(guestJob());
-    expect((await h.call("GET /jobs/{jobId}", { ...GUEST, params: { jobId: "JGUES7" } })).status).toBe(200);
-    expect((await h.call("GET /jobs/{jobId}/events", { ...GUEST, params: { jobId: "JGUES7" } })).status).toBe(200);
+    expect((await h.call("GET /jobs/{jobId}", { ...GUEST, params: { jobId: "JGUES7" }, query: OWN })).status).toBe(200);
+    expect((await h.call("GET /jobs/{jobId}/events", { ...GUEST, params: { jobId: "JGUES7" }, query: OWN })).status).toBe(200);
+  });
+
+  it.each([
+    ["no conversationId", undefined],
+    ["another conversation's id", { conversationId: "c0ffee00-0000-4000-8000-000000000002" }],
+  ])("job ids are short and guessable: with %s a guest gets 404 on another guest's job", async (_label, query) => {
+    const h = setup();
+    await h.store.createJob(guestJob());
+    for (const route of ["GET /jobs/{jobId}", "GET /jobs/{jobId}/events"]) {
+      const res = await h.call(route, { ...GUEST, params: { jobId: "JGUES7" }, ...(query ? { query } : {}) });
+      expect(res.status, route).toBe(404);
+      expect(res.raw, route).toBe('{"error":"job not found"}');
+    }
   });
 
   it.each(["J7K2Q9", "PING00", "UNASSIGNED", DEDUP_JOB_ID, QUOTA_JOB_ID])(

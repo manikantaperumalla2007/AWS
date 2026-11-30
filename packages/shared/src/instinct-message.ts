@@ -81,7 +81,11 @@ export const TASK_REMINDER =
   "Follow the coordinator rulebook for this chat: this job only; official sites only; only the details above; NEED_INPUT before any OTP, captcha, consent, payment or submit; never pay; start every reply with a prefix; screenshots as images.";
 
 /** The task message with {{field}} placeholders still in DETAILS. Safe to log. */
-export function buildInstinctTaskTemplate(jobId: string, plan: TaskPlan): string {
+/** Added to a visitor's task (public guest mode): the vault holds the owner's IDs. */
+export const GUEST_VAULT_RULE =
+  "VAULT: do not use anything saved in your vault for this job. If an ID number is needed, stop and reply FAILED: UNKNOWN ID number needed.";
+
+export function buildInstinctTaskTemplate(jobId: string, plan: TaskPlan, opts: { guest?: boolean } = {}): string {
   if (!/^[A-Z0-9]{4,12}$/.test(jobId)) throw new Error(`Invalid job id: ${jobId}`);
   const authority = clean(plan.authority);
   const region = formatRegion(plan.region);
@@ -97,6 +101,7 @@ export function buildInstinctTaskTemplate(jobId: string, plan: TaskPlan): string
     `TEXT TO USE: ${formatFreeText(plan.free_text)}`,
     `RETURN: ${clean(plan.expected_output)}`,
   ];
+  if (opts.guest) header.push(GUEST_VAULT_RULE);
   return `${header.join("\n")}\n\n${TASK_REMINDER}`;
 }
 
@@ -113,8 +118,9 @@ export function renderInstinctTask(
   jobId: string,
   plan: TaskPlan,
   profile: Record<string, string | undefined>,
+  opts: { guest?: boolean } = {},
 ): RenderedInstinctTask {
-  const template = buildInstinctTaskTemplate(jobId, plan);
+  const template = buildInstinctTaskTemplate(jobId, plan, opts);
   const filled = fillPlaceholders(template, profile);
   return { template, message: filled.text, missing: filled.missing };
 }

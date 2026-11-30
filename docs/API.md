@@ -11,7 +11,7 @@ Everything a chat UI needs to talk to the deployed backend. You don't need AWS a
   - A **wrong** (non-empty, not matching) key is `401 {"error":"unauthorized"}`, never a silent downgrade to guest, so an owner's typo shows. To use the public version, drop the header instead of sending a placeholder.
 - **JSON** in and out (`content-type: application/json`).
 - **CORS:** open (`*`) for `GET`, `POST`, `PUT` with headers `content-type` and `x-api-key`, so a browser app on any origin can call it, with or without the key.
-- **Rate limit:** 10 requests/second (burst 20) for all callers together, owner and guests. Poll every 1.5-2 s, not faster. Over it, API Gateway itself answers `429 {"message":"Too Many Requests"}`: treat every 429 as "try again later", whatever the body.
+- **Rate limit:** 30 requests/second (burst 60) for all callers together, owner and guests. Poll every 1.5-2 s, not faster. Over it, API Gateway itself answers `429 {"message":"Too Many Requests"}`: treat every 429 as "try again later", whatever the body.
 - **Errors:** `{ "error": "...", "details"?: [{ "path": "...", "message": "..." }] }` with 400 (bad input), 401, 404, 409, 429 (guest limit), 502, 500.
 
 MVP note: the owner key is shared, and a browser app exposes it to anyone who opens dev tools: keep it out of the published site (the public site runs as a guest) and paste it only in your own browser.
@@ -117,7 +117,7 @@ The full behind-the-scenes log of a task, for a "how it works" demo screen.
 
 ## Guest mode (no key)
 
-The hosted app talks to the API **without** a key, as a guest. Guests can chat and run **lookups** (a helpline number, office details, how to apply); filing, logins, OTPs, consent and payments need the owner's key. Spec: [GUEST-MODE.md](GUEST-MODE.md).
+The hosted app talks to the API **without** a key, as a guest. Guests can run real tasks with their own details (challan checks, complaints, status checks, OTP to their own phone, captchas, confirming a submit), but never anything needing an ID number from the vault, a password login or an upload. Spec: [GUEST-MODE.md](GUEST-MODE.md).
 
 **What a guest may use.** Guests only see records created in guest mode. Anything else answers exactly like an unknown id, so nothing is revealed:
 
@@ -128,7 +128,7 @@ The hosted app talks to the API **without** a key, as a guest. Guests can chat a
 | `POST /conversations` | Only with a guest user's `userId`. Creates a guest conversation. Rate limited. | `404 {"error":"user not found"}`, `429` |
 | `POST /conversations/{id}/messages` | Only a guest conversation. Rate limited. | `404 {"error":"conversation not found"}`, `429` |
 | `GET /conversations/{id}/messages` | Only a guest conversation. | `404 {"error":"conversation not found"}` |
-| `GET /jobs/{jobId}`, `GET /jobs/{jobId}/events` | Only a guest job (one created from a guest conversation). Owner jobs, `UNASSIGNED`, `DEDUP`, `QUOTA` and unknown ids are all the same. | `404 {"error":"job not found"}` |
+| `GET /jobs/{jobId}?conversationId=<id>`, `GET /jobs/{jobId}/events?conversationId=<id>&after=...` | Only a guest job, and only with its own conversation's id (job ids are short and guessable; conversation ids are not). Without it, with another id, or for owner jobs, `UNASSIGNED`, `DEDUP`, `QUOTA` and unknown ids: all the same. | `404 {"error":"job not found"}` |
 
 So a guest app must create its own user and conversation (keep their ids in the browser); ids made with the owner key don't work without it. A connection check can still call `GET /jobs/PING00` with no key: `404 {"error":"job not found"}` means the API is up. With the key, the owner can read and use everything, guest records included.
 
@@ -143,8 +143,9 @@ So a guest app must create its own user and conversation (keep their ids in the 
 
 - Over a user, conversation or message limit: `429 {"error":"rate limited"}`. Nothing was saved and nothing will be answered; show something like "Too many messages for now, please try again later". Don't retry automatically.
 - Over the task limit: no `429`; the message is accepted (`202`) and the assistant replies "The public demo has reached today's limit. Please try again tomorrow."
-- A request for something other than a lookup gets the reply "In this public demo I can look things up on government websites for you, like a helpline number, office details or how to apply for something. Filing, logging in and payments aren't available here." (Hinglish when the user writes Hinglish). No task starts.
-- If a guest task runs into an OTP, consent, payment or submit step anyway, it stops (`status: "ABORTED"`, `failure.code: "GUEST_LIMIT"`) and the user gets the same message. Captchas are still asked for.
+- A task needing an ID number (Aadhaar, PAN, voter ID, ...), a password login or an upload gets the reply "In the public version I can't do this one: ..." (Hinglish when the user writes Hinglish). No task starts.
+- Only one guest task runs at a time: while one runs, another visitor gets "The public version is busy with another visitor's request right now. Please try again in a few minutes."
+- When asked for an OTP or captcha, send just the code: anything else gets "Please send only the code, with no other words." and the prompt stays open. A guest task waiting on the visitor ends after 5 minutes.
 - Guest replies are otherwise the same as the owner's: poll `GET .../messages` as usual.
 
 ## Testing the UI

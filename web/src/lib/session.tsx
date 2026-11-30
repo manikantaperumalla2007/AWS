@@ -62,7 +62,7 @@ const TEXT_SCALE: Record<TextSize, string> = { normal: "1", large: "1.14", xl: "
 
 interface SessionValue {
   connection: Connection;
-  /** owner (key), guest (public, lookups only) or the offline demo. */
+  /** owner (key), guest (public, limited) or the offline demo. */
   access: Access;
   api: Api | null;
   user: UserRecord | null;
@@ -147,8 +147,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   // The records are swapped in the same render as the connection, so an open chat is
   // never read with the other connection (a guest must not poll the owner's ids).
-  const connect = useCallback((c: Connection) => {
-    save("saathi.connection", c);
+  const switchTo = useCallback((c: Connection) => {
     const p = storagePrefix(c);
     setUserState(load(`${p}user`, null));
     setChats(load(`${p}chats`, []));
@@ -156,6 +155,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setActive(load(`${p}active`, null));
     setConnection(c);
   }, []);
+  const connect = useCallback(
+    (c: Connection) => {
+      save("saathi.connection", c);
+      switchTo(c);
+    },
+    [switchTo],
+  );
   const connectOwner = useCallback((apiKey: string) => connect({ mode: "live", apiUrl: ENV_URL || DEFAULT_API_URL, apiKey: apiKey.trim() }), [connect]);
   // Saved as a deliberate choice, so it also wins over a key in web/.env.local.
   const connectPublic = useCallback(() => connect(guestConnection(ENV_URL)), [connect]);
@@ -165,13 +171,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     removeByPrefix(storagePrefix(connection));
     if (connection.mode === "demo") DemoApi.reset();
     save("saathi.connection", null);
-    setUserState(null);
-    setChats([]);
-    setReceipts([]);
-    setActive(null);
     // No connect screen to fall back to: the default (public, or the .env.local key) takes over.
-    setConnection(pickConnection(null, ENV));
-  }, [connection]);
+    switchTo(pickConnection(null, ENV));
+  }, [connection, switchTo]);
 
   const saveReceipt = useCallback(
     (r: ReceiptMeta) => {

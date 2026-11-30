@@ -81,8 +81,9 @@ export interface Api {
   createConversation(userId: string): Promise<{ conversationId: string }>;
   postMessage(conversationId: string, text: string): Promise<{ accepted: true; sk: string }>;
   listMessages(conversationId: string, after?: string | null): Promise<ListMessagesResponse>;
-  getJob(jobId: string): Promise<JobResponse>;
-  listJobEvents(jobId: string, after?: string | null): Promise<JobEventsResponse>;
+  /** conversationId: required by the server for a guest (job ids are short and guessable). */
+  getJob(jobId: string, conversationId?: string): Promise<JobResponse>;
+  listJobEvents(jobId: string, after?: string | null, conversationId?: string): Promise<JobEventsResponse>;
 }
 
 export class ApiError extends Error {

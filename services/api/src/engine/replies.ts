@@ -6,7 +6,9 @@
 
 import {
   asksForCode,
+  extractCode,
   isConsentAgreement,
+  renderExtraTemplate,
   looksLikeCodeReply,
   type JobEventRecord,
   type JobPending,
@@ -18,7 +20,7 @@ import type { EngineDeps } from "../lib/ports.js";
 import { codeHistory, ctxForJob, isoNow, makeCtx, nearCode, safeUserText, sortKeyTime, type Ctx } from "./context.js";
 import { saveDetailsFromChat } from "./details.js";
 import { sendToInstinct } from "./jobs.js";
-import { logEvent, step } from "./say.js";
+import { logEvent, sayToUser, step } from "./say.js";
 import { jobChat, runSupervisor } from "./supervisor.js";
 
 const CONSENT_YES = "The user agrees. Continue.";
@@ -45,6 +47,24 @@ export async function handleReply(deps: EngineDeps, job: JobRecord, message: Mes
 
   if (type === "ROUTER_QUESTION") {
     await answerRouterQuestion(deps, ctx, claimed, message, pending);
+    return true;
+  }
+  if (claimed.guest === true && type !== "CONSENT") {
+    // A guest's reply never reaches Instinct as free text: only the code itself.
+    const code = extractCode(message.text, type);
+    if (code === null) {
+      await deps.store.updateJob(job.jobId, { status: "WAITING_USER", pending }, isoNow(deps), ["RUNNING"]);
+      await logEvent(deps, job.jobId, "user", "USER_REPLY", `${type === "OTP" ? "OTP" : "Captcha text"}: [not a code, asked again]`, {
+        pendingType: type,
+        messageSk: message.sk,
+        sensitive: true,
+      });
+      await sayToUser(deps, ctx, renderExtraTemplate("guest_code_only", ctx.language));
+      return true;
+    }
+    await forwardOrReopen(deps, job.jobId, pending, () =>
+      forwardCode(deps, job.jobId, type, code, "USER_REPLY", { pendingType: type, messageSk: message.sk, sensitive: true }),
+    );
     return true;
   }
   await forwardOrReopen(deps, job.jobId, pending, () => forwardCodeReply(deps, ctx, job.jobId, type, message));
@@ -131,9 +151,10 @@ async function answerRouterQuestion(
   // Backstop for an OTP/captcha request that reached the supervisor under another label:
   // a code given as the answer goes straight to Instinct, never to the LLM.
   const codeType = looksLikeCodeReply(text) ? codeAskedFor(question, events) : null;
-  if (codeType) {
+  const code = codeType && job.guest === true ? extractCode(text, codeType) : text;
+  if (codeType && code !== null) {
     await forwardOrReopen(deps, job.jobId, pending, () =>
-      forwardCode(deps, job.jobId, codeType, text, "USER_ANSWER", { messageSk: message.sk, sensitive: true, codeType }),
+      forwardCode(deps, job.jobId, codeType, code, "USER_ANSWER", { messageSk: message.sk, sensitive: true, codeType }),
     );
     const now = isoNow(deps);
     await step(deps, job.jobId, "code forwarded", () => deps.store.updateJob(job.jobId, { codeForwardedAt: now }, now));

@@ -81,6 +81,24 @@ export function looksLikeCodeReply(text: string): boolean {
 }
 
 /**
+ * Just the code in a reply, or null when there isn't exactly one. Used for
+ * public guests, whose reply must never reach Instinct as free text (it would
+ * be read as coordinator instructions). OTP: 4-8 digits. Captcha: the whole
+ * reply when it is one short alphanumeric word, else a single code token.
+ */
+export function extractCode(text: string, type: "OTP" | "CAPTCHA"): string | null {
+  const t = text.trim();
+  if (t.length > 40) return null;
+  if (type === "OTP") {
+    const otps = t.match(/(?<!\d)\d{4,8}(?!\d)/g) ?? [];
+    return otps.length === 1 ? otps[0]! : null;
+  }
+  if (/^[A-Za-z0-9]{3,10}$/.test(t)) return t;
+  const codes = t.match(CODE_TOKEN) ?? [];
+  return codes.length === 1 ? codes[0]! : null;
+}
+
+/**
  * Text a user typed, made safe for the LLM / job log. With `codes`, code-like
  * tokens are hidden too (use while an OTP/captcha prompt is open or was just answered).
  */

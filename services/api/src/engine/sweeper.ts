@@ -2,7 +2,7 @@
 // after a stop), timeouts, delayed verification, failed supervisor calls,
 // held captcha prompts, the "slow" stage, then the queue.
 
-import { LIMITS, renderExtraTemplate, renderUserTemplate, type JobRecord } from "@govagent/shared";
+import { LIMITS, renderExtraTemplate, renderUserTemplate, type JobRecord, GUEST_WAITING_USER_MS } from "@govagent/shared";
 import type { EngineDeps } from "../lib/ports.js";
 import { ctxForJob, isTerminal, isoNow, msSince, sortKeyTime } from "./context.js";
 import { latestEvent, showHeldCaptcha } from "./inbound.js";
@@ -158,8 +158,9 @@ async function checkWaiting(deps: EngineDeps, job: JobRecord): Promise<void> {
     if (msSince(deps, pending.askedAt) >= CAPTCHA_IMAGE_WAIT_MS) await showHeldCaptcha(deps, job);
     return;
   }
-  if (msSince(deps, pending?.askedAt ?? job.updatedAt) <= LIMITS.waitingUserMs) return;
-  const reason = "No reply from the user for 15 minutes";
+  const waitMs = job.guest === true ? GUEST_WAITING_USER_MS : LIMITS.waitingUserMs;
+  if (msSince(deps, pending?.askedAt ?? job.updatedAt) <= waitMs) return;
+  const reason = `No reply from the user for ${Math.round(waitMs / 60_000)} minutes`;
   await logEvent(deps, job.jobId, "system", "TIMEOUT", reason, { code: "USER_TIMEOUT", pendingType: pending?.type ?? null });
   const ctx = await ctxForJob(deps, job);
   await endJob(deps, job, "FAILED", {

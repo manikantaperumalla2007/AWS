@@ -110,6 +110,7 @@ const en = {
   ] as Category[],
   // The public version does lookups only (docs/GUEST-MODE.md), so its samples are lookups.
   guest_categories: [
+    { id: "challan", label: "Traffic challans", items: ["Check pending traffic challans on my vehicle", "Is there any e-challan on my bike?"] },
     { id: "electricity", label: "Electricity", items: ["What is the electricity complaint number in Hyderabad?", "Electricity customer care number in Delhi"] },
     { id: "water", label: "Water", items: ["Water supply complaint helpline in Bengaluru", "Where do I complain about no water supply in Chennai?"] },
     { id: "papers", label: "Certificates & cards", items: ["How do I apply for a new ration card in Telangana?", "Which documents do I need for a birth certificate in Maharashtra?"] },
@@ -279,7 +280,7 @@ const en = {
   slip_to: "To: Saathi",
   slip_ph: "Write what's wrong, in your own words…",
   slip_hint: "No forms, no official language. Just say it.",
-  guest_hint: "Public demo: I can look up information on government websites. Filing, logins and payments need the owner's version.",
+  guest_hint: "Public version: I can check challans, raise complaints and check statuses on government websites with your own details. Anything needing Aadhaar or another ID number, a password login or an upload isn't available here.",
   slip_send: "Hand it over",
   slip_sending: "Opening a file…",
   all_receipts: "All receipts",
@@ -438,6 +439,7 @@ const hi: Strings = {
     { id: "track", label: "अनुरोध ट्रैक करें", items: ["मेरी शिकायत की स्थिति बताओ"] },
   ],
   guest_categories: [
+    { id: "challan", label: "ट्रैफ़िक चालान", items: ["मेरी गाड़ी पर बकाया ट्रैफ़िक चालान देखें", "क्या मेरी बाइक पर कोई ई-चालान है?"] },
     { id: "electricity", label: "बिजली", items: ["हैदराबाद में बिजली की शिकायत का नंबर क्या है?", "दिल्ली में बिजली का कस्टमर केयर नंबर"] },
     { id: "water", label: "पानी", items: ["बेंगलुरु में पानी की सप्लाई की शिकायत का हेल्पलाइन नंबर", "चेन्नई में पानी न आने की शिकायत कहाँ करें?"] },
     { id: "papers", label: "प्रमाण-पत्र और कार्ड", items: ["तेलंगाना में नया राशन कार्ड बनवाने के लिए आवेदन कैसे करें?", "महाराष्ट्र में जन्म प्रमाण-पत्र के लिए कौन-से दस्तावेज़ चाहिए?"] },
@@ -602,7 +604,7 @@ const hi: Strings = {
   slip_to: "सेवा में: साथी",
   slip_ph: "जो परेशानी है, अपने शब्दों में लिखिए…",
   slip_hint: "न कोई फ़ॉर्म, न सरकारी भाषा। बस बता दीजिए।",
-  guest_hint: "पब्लिक डेमो: मैं सरकारी वेबसाइटों पर जानकारी ढूँढ सकता हूँ। फ़ॉर्म भरना, लॉगिन और भुगतान सिर्फ़ मालिक के संस्करण में होते हैं।",
+  guest_hint: "पब्लिक संस्करण: मैं आपकी अपनी जानकारी से सरकारी वेबसाइटों पर चालान देख सकता हूँ, शिकायत दर्ज कर सकता हूँ और स्टेटस देख सकता हूँ। आधार या कोई और पहचान नंबर, पासवर्ड लॉगिन या अपलोड वाले काम यहाँ नहीं होते।",
   slip_send: "साथी को सौंपें",
   slip_sending: "फ़ाइल खोल रहे हैं…",
   all_receipts: "सभी रसीदें",
@@ -742,6 +744,7 @@ const hinglish: Strings = {
     { id: "track", label: "Request track karo", items: ["Meri complaint ka status batao"] },
   ],
   guest_categories: [
+    { id: "challan", label: "Traffic challan", items: ["Meri gaadi pe pending traffic challan check karo", "Meri bike pe koi e-challan hai kya?"] },
     { id: "electricity", label: "Bijli", items: ["Hyderabad mein bijli complaint ka number kya hai?", "Delhi mein bijli ka customer care number"] },
     { id: "water", label: "Paani", items: ["Bengaluru mein paani supply complaint ki helpline", "Chennai mein paani nahi aa raha, complaint kahan karein?"] },
     { id: "papers", label: "Certificates aur cards", items: ["Telangana mein naya ration card kaise apply karein?", "Maharashtra mein birth certificate ke liye kaunse documents chahiye?"] },
@@ -888,7 +891,7 @@ const hinglish: Strings = {
   slip_to: "Sewa mein: Saathi",
   slip_ph: "Jo problem hai, apne shabdon mein likho…",
   slip_hint: "Na koi form, na sarkari bhasha. Bas bata do.",
-  guest_hint: "Public demo: main sarkari websites pe jaankari dhoondh sakta hoon. Form bharna, login aur payment sirf owner ke version mein hote hain.",
+  guest_hint: "Public version: main aapki apni details se sarkari websites pe challan check, complaint aur status check kar sakta hoon. Aadhaar ya koi aur ID number, password login ya upload wale kaam yahan nahi hote.",
   slip_send: "Saathi ko de do",
   slip_sending: "File khol rahe hain…",
   all_receipts: "Saari receipts",

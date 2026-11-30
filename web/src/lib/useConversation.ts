@@ -142,7 +142,7 @@ export function useConversation(api: Api, conversationId: string, labels: { save
       const latest = latestJobId();
       const ids = [...new Set(msgsRef.current.map((m) => m.jobId).filter((x): x is string => !!x))];
       const toFetch = ids.filter((id) => !jobsRef.current[id] || (id === latest && !isTerminal(jobsRef.current[id]!.status)));
-      const results = await Promise.allSettled(toFetch.slice(-6).map((id) => api.getJob(id)));
+      const results = await Promise.allSettled(toFetch.slice(-6).map((id) => api.getJob(id, conversationId)));
       if (!alive.current) return;
       for (const r of results) if (r.status === "fulfilled") setJob(r.value);
       setOffline(false);
@@ -254,7 +254,7 @@ export function useConversation(api: Api, conversationId: string, labels: { save
           if (res.messages.length < 100) break;
         }
         const ids = Object.keys(jobsRef.current);
-        const results = await Promise.allSettled(ids.map((id) => api.getJob(id)));
+        const results = await Promise.allSettled(ids.map((id) => api.getJob(id, conversationId)));
         for (const r of results) if (r.status === "fulfilled") {
           jobsRef.current = { ...jobsRef.current, [r.value.jobId]: r.value };
         }
@@ -288,7 +288,7 @@ export function useConversation(api: Api, conversationId: string, labels: { save
   };
 }
 
-export function useJobEvents(api: Api, jobId: string | null, live: boolean) {
+export function useJobEvents(api: Api, jobId: string | null, live: boolean, conversationId?: string) {
   const [events, setEvents] = useState<import("./types").ApiJobEvent[]>([]);
   const cursor = useRef<string | null>(null);
 
@@ -301,7 +301,7 @@ export function useJobEvents(api: Api, jobId: string | null, live: boolean) {
     const run = async () => {
       try {
         for (let page = 0; page < 10; page++) {
-          const res = await api.listJobEvents(jobId, cursor.current);
+          const res = await api.listJobEvents(jobId, cursor.current, conversationId);
           if (!alive) return;
           if (res.events.length) {
             setEvents((prev) => {
@@ -322,7 +322,7 @@ export function useJobEvents(api: Api, jobId: string | null, live: boolean) {
       alive = false;
       window.clearTimeout(t);
     };
-  }, [api, jobId, live]);
+  }, [api, jobId, live, conversationId]);
 
   return events;
 }

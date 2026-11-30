@@ -95,7 +95,7 @@ export async function tryStartJob(deps: EngineDeps, jobId: string): Promise<Star
 
   // Re-read the profile: it may have changed while the job was queued.
   const ctx = await ctxForJob(deps, job);
-  const task = renderInstinctTask(jobId, job.plan, ctx.profile);
+  const task = renderInstinctTask(jobId, job.plan, ctx.profile, { guest: job.guest === true });
   if (task.missing.length > 0) {
     const ended = await endJob(deps, job, "FAILED", {
       failure: { code: "MISSING_DETAILS", reason: `Missing profile fields: ${task.missing.join(", ")}` },
@@ -222,7 +222,9 @@ export async function startNextQueued(deps: EngineDeps): Promise<void> {
   const tried = new Set<string>(); // the byStatus index is eventually consistent: try each job once
   for (;;) {
     if (await store.getLockHolder()) return;
-    const next = (await store.jobsByStatus("QUEUED", 5)).find((j) => !tried.has(j.jobId));
+    // The owner's jobs go first; guests wait behind them (Array.sort is stable, so oldest first within each).
+    const queued = (await store.jobsByStatus("QUEUED", 25)).sort((a, b) => Number(a.guest === true) - Number(b.guest === true));
+    const next = queued.find((j) => !tried.has(j.jobId));
     if (!next) return;
     tried.add(next.jobId);
 
