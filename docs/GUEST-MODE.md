@@ -47,7 +47,7 @@ Otherwise no job is created and the user gets `guest_lookup_only`. Clarify / out
 - A guest job waiting on the visitor times out after 5 minutes (`GUEST_WAITING_USER_MS`), not 15: it holds the owner's only Instinct.
 - Jobs carry `guest: true` (copied at job creation).
 
-**Residual risk (accepted for Round 1):** a visitor's free-text answer to a router question goes through the supervisor LLM, which may paraphrase it to Instinct; the vault check above and the rulebook guardrails apply. Instinct's vault holds the owner's IDs; the strongest fix is a separate Instinct profile without a vault for guests.
+**Residual risk (accepted for Round 1):** a visitor's free-text answer to a router question goes through the supervisor LLM, which may paraphrase it to Instinct; the vault check above and the rulebook guardrails apply. Instinct runs on a spare account of the owner's (owner, 2026-11-30), not their personal one, so its vault does not hold the owner's personal IDs; the code rules above still keep visitors away from it.
 
 ## Limits (code constants in packages/shared/src/constants.ts, `GUEST_LIMITS`)
 
