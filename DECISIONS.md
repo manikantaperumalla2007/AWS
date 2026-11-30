@@ -175,3 +175,13 @@ Lesson: the light router model invents start URLs when the registry has no entry
 The cleaned-up code (cleanup pass, stopped part-way but complete for shared, infra, engine, bridge and api) plus the rulebook/guardrail change (dd57f6d) is deployed. The deploy changed only the 4 Lambdas and their IAM policies; the bridge instance was untouched (and is stopped). Live retest with the simulator (bridge stopped): job JW86VR went clarify -> start -> OTP -> filled -> supervisor confirmed -> DONE -> final message, about 40 s, with a task message carrying the short reminder instead of the full rules. No AccessDenied/errors in any Lambda log, so the narrowed IAM permissions hold.
 
 Before the next real Instinct job: start the bridge instance (aws ec2 start-instances --instance-ids i-0f36d28a142e2bf51; the bridge service starts on boot and reconnects), then send docs/instinct-rulebook.md to Instinct once from the linked phone.
+
+## Frontend merged, API key rotated, website live (2026-11-30)
+
+- The friend's frontend (branch `saathi-web-frontend`: `web/` Saathi app, `showcase/` site and demo video) is fast-forward merged into this branch; it changes nothing in the backend.
+- That branch had committed the live API key in `web/.env`, and the repository is PUBLIC. The key was rotated in SSM (`npm run create-api-key -- --rotate`; old key dead after the API's 5-minute cache) and removed from `web/.env` (commit 626b332 on the frontend branch). The key is never committed or built into the site: it is pasted on the app's Connect screen and stays in that browser only. Every other visitor gets the Connect screen or the offline demo (which never touches the backend, WhatsApp or Instinct).
+- Hosting: S3 + CloudFront failed: "Your account must be verified before you can add new CloudFront resources" (another new-account restriction, like Bedrock; would need a support case). Published with AWS Amplify Hosting instead (`npm run deploy:web` = scripts/deploy-web.sh; app `saathi`, branch `main`):
+  - App: https://main.dmg8tsckoh7j4.amplifyapp.com/
+  - Showcase: https://main.dmg8tsckoh7j4.amplifyapp.com/showcase/
+  Checked: both load over HTTPS, the video is served as video/mp4, the page renders with no browser errors, and the published JavaScript contains the API address but not the key. The deploy script refuses to publish if `web/.env` contains a key and builds without `web/.env.local`.
+- Fixed in the app: Plus Jakarta Sans drew the "x" in "exkm5xcvge" as "×" in the address box (contextual alternates), which looked like a typo; turned off for inputs.

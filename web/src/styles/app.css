@@ -58,6 +58,12 @@ textarea {
   font: inherit;
   color: inherit;
 }
+/* Plus Jakarta Sans turns "x" between digits into "×" (contextual alternates):
+   an address like "exkm5xcvge" would look mistyped. Show typed text as typed. */
+input,
+textarea {
+  font-feature-settings: "calt" 0;
+}
 button {
   cursor: pointer;
   background: none;
