@@ -283,7 +283,6 @@ export function Counter({
               </span>
               <span className="slip-to">{t("slip_to")}</span>
             </div>
-            {guest && <p className="slip-guest">{t("guest_hint")}</p>}
             <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} placeholder={dictation.listening ? t("mic_listening") : t("slip_ph")} aria-label={t("slip_ph")} maxLength={4200} readOnly={busy} autoFocus />
             <div className="slip-foot">
               <span className={`slip-hint${error ? " is-error" : ""}`}>{error ?? t("slip_hint")}</span>
