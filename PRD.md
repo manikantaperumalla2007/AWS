@@ -1,6 +1,6 @@
 # PRD: Gov Website Agent — MVP Backend on AWS
 
-> **For Claude Code:** Read this whole file first. Build phase by phase (Section 9). At the end of each phase, stop, summarise what you did, and wait for the user before continuing. Ask the user before creating any AWS resource not listed here. Never print, log, or commit secrets.
+> **For the builder:** Read this whole file first. Build phase by phase (Section 9). At the end of each phase, stop, summarise what you did, and wait for the user before continuing. Ask the user before creating any AWS resource not listed here. Never print, log, or commit secrets.
 
 ---
 

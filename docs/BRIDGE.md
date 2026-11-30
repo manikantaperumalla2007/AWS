@@ -26,7 +26,7 @@ It runs as the systemd unit `govagent-bridge` (user `govagent`). Its only state 
    ```
    PAIRING CODE: ABCD-1234 (WhatsApp > Linked devices > Link with phone number)
    ```
-   The operator (Claude) shows this code to the user here in chat.
+   Read the code from that line (whoever runs the command passes it to the phone owner).
 3. On the phone: WhatsApp > Settings (or the ⋮ menu) > **Linked devices** > **Link a device** > **Link with phone number instead**, then type the code. The phone also gets a WhatsApp notification asking to confirm.
 4. The log then shows, in this order:
    ```

@@ -72,7 +72,7 @@ Relevant quota codes (Service Quotas, service `bedrock`, region `ap-south-1`):
 - Bridge EC2 in the default VPC, public subnet, public IP, no inbound rules (no NAT gateway). Default VPC exists in `ap-south-1`.
 - `/govagent/api-key` SecureString is created by a script after deploy (CloudFormation can't create SecureString).
 - WhatsApp linking via Baileys pairing code (shown in chat) instead of a terminal QR, so the user needs no terminal.
-- Commit and push to `claude/laughing-thompson-wmoibh` (this session's branch) at the end of each phase.
+- Commit and push to `main` at the end of each phase.
 
 ## Phase 1 (shared package), 2026-11-29
 
