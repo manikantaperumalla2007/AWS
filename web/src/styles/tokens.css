@@ -1,0 +1,137 @@
+/* Saathi design tokens.
+   Palette: warm paper, deep indigo ink, marigold accent; leaf green for
+   success and vermilion for problems. Light is the default; dark follows the
+   system unless the user picks a theme (html[data-theme]). */
+
+:root {
+  --font-ui: "Plus Jakarta Sans Variable", "Noto Sans Devanagari Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Fraunces Variable", "Noto Serif Devanagari Variable", "Noto Sans Devanagari Variable", Georgia, serif;
+  /* Handwriting, for what the person writes themselves (covers Devanagari too). */
+  --font-hand: "Kalam", "Noto Sans Devanagari Variable", cursive;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 28px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --sidebar-w: 288px;
+  --backstage-w: 400px;
+  --chat-max: 760px;
+
+  color-scheme: light;
+  --bg: #f6efe3;
+  --bg-2: #efe4d1;
+  --surface: #fffdf9;
+  --surface-2: #fbf6ec;
+  --surface-3: #f4ecdf;
+  --glass: rgba(255, 252, 246, 0.78);
+  --ink: #1c1936;
+  --ink-2: #4f4a68;
+  --ink-3: #8a849c;
+  --line: #e8dcc8;
+  --line-2: #dacbb2;
+  --indigo: #2a2766;
+  --indigo-2: #3d3a8f;
+  --indigo-soft: #e7e6f7;
+  --accent-ink: #2a2766;
+  --marigold: #ee8a1b;
+  --marigold-2: #f6a53b;
+  --marigold-ink: #a3560a;
+  --marigold-soft: #fde9cf;
+  --leaf: #1f8a5b;
+  --leaf-soft: #dcf1e5;
+  --vermilion: #c63f2a;
+  --vermilion-soft: #fae2dc;
+  --slate: #6b6880;
+  --slate-soft: #ebe8f0;
+  --user-bubble: linear-gradient(140deg, #34308a 0%, #24215c 100%);
+  --user-ink: #fbf5ea;
+  --pattern-ink: rgba(42, 39, 102, 0.055);
+  --glow-1: rgba(246, 165, 59, 0.22);
+  --glow-2: rgba(61, 58, 143, 0.12);
+  --shadow-1: 0 1px 2px rgba(48, 34, 10, 0.06), 0 4px 14px rgba(48, 34, 10, 0.05);
+  --shadow-2: 0 12px 40px rgba(34, 24, 70, 0.14), 0 2px 6px rgba(34, 24, 70, 0.06);
+  --shadow-3: 0 30px 80px rgba(20, 14, 50, 0.28);
+  --focus: 0 0 0 3px rgba(238, 138, 27, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #13121d;
+    --bg-2: #191726;
+    --surface: #1d1b2b;
+    --surface-2: #232135;
+    --surface-3: #2a283e;
+    --glass: rgba(29, 27, 43, 0.8);
+    --ink: #f3ede2;
+    --ink-2: #c0b9cf;
+    --ink-3: #8a849e;
+    --line: #2f2c45;
+    --line-2: #3d3a57;
+    --indigo: #a9a5ff;
+    --indigo-2: #8f8af5;
+    --indigo-soft: #2b2950;
+    --accent-ink: #d8d5ff;
+    --marigold: #f6a23b;
+    --marigold-2: #ffbb5c;
+    --marigold-ink: #ffc372;
+    --marigold-soft: #3b2a17;
+    --leaf: #4cc48d;
+    --leaf-soft: #17352a;
+    --vermilion: #ff7b62;
+    --vermilion-soft: #3d1f1b;
+    --slate: #a19db5;
+    --slate-soft: #2a2839;
+    --user-bubble: linear-gradient(140deg, #4c48bd 0%, #36329b 100%);
+    --user-ink: #fbf7ff;
+    --pattern-ink: rgba(200, 195, 255, 0.04);
+    --glow-1: rgba(246, 162, 59, 0.1);
+    --glow-2: rgba(120, 112, 255, 0.12);
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.2);
+    --shadow-2: 0 12px 40px rgba(0, 0, 0, 0.45);
+    --shadow-3: 0 30px 80px rgba(0, 0, 0, 0.6);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #13121d;
+  --bg-2: #191726;
+  --surface: #1d1b2b;
+  --surface-2: #232135;
+  --surface-3: #2a283e;
+  --glass: rgba(29, 27, 43, 0.8);
+  --ink: #f3ede2;
+  --ink-2: #c0b9cf;
+  --ink-3: #8a849e;
+  --line: #2f2c45;
+  --line-2: #3d3a57;
+  --indigo: #a9a5ff;
+  --indigo-2: #8f8af5;
+  --indigo-soft: #2b2950;
+  --accent-ink: #d8d5ff;
+  --marigold: #f6a23b;
+  --marigold-2: #ffbb5c;
+  --marigold-ink: #ffc372;
+  --marigold-soft: #3b2a17;
+  --leaf: #4cc48d;
+  --leaf-soft: #17352a;
+  --vermilion: #ff7b62;
+  --vermilion-soft: #3d1f1b;
+  --slate: #a19db5;
+  --slate-soft: #2a2839;
+  --user-bubble: linear-gradient(140deg, #4c48bd 0%, #36329b 100%);
+  --user-ink: #fbf7ff;
+  --pattern-ink: rgba(200, 195, 255, 0.04);
+  --glow-1: rgba(246, 162, 59, 0.1);
+  --glow-2: rgba(120, 112, 255, 0.12);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.2);
+  --shadow-2: 0 12px 40px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 30px 80px rgba(0, 0, 0, 0.6);
+}

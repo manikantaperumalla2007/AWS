@@ -1,0 +1,2625 @@
+/* ==========================================================================
+   The sarkari khidki: a government office counter.
+   Wall (cream distemper) with a blue enamel signboard, red LED token board,
+   wall clock, services board and notice board; the window with its iron grill
+   and the clerk behind it; a wooden ledge with the slip and the token machine;
+   the green counter front with your tokens. Loaded last, so it wins.
+   ========================================================================== */
+
+:root {
+  --k-wall: #efe6cf;
+  --k-wall-ink: #3b352b;
+  --k-dado: #7fae9b;
+  --k-dado-dark: #5f917d;
+  --k-band: #3f6e5d;
+  --k-wood: #8a5a2e;
+  --k-wood-2: #6b4320;
+  --k-wood-hi: #ab7741;
+  --k-board: #1c4a94;
+  --k-board-edge: #0f2f66;
+  --k-paper: #fffdf6;
+  --k-ink: #23202b;
+  --k-ink-2: #5c5666;
+  --k-rule: #ddd3bd;
+  --k-led: #ff4a36;
+  --k-led-dim: #5a120c;
+  --k-led-bg: #160605;
+  --k-stamp-ink: #2a4f9c;
+  --k-room-dim: 1;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --k-wall: #25242c;
+    --k-wall-ink: #d9d2c2;
+    --k-dado: #214138;
+    --k-dado-dark: #172e28;
+    --k-band: #0f211c;
+    --k-wood: #573718;
+    --k-wood-2: #3c250f;
+    --k-wood-hi: #70481f;
+    --k-board: #173a75;
+    --k-board-edge: #0b2148;
+    --k-paper: #f1ead9;
+    --k-stamp-ink: #8fb0ff;
+    --k-room-dim: 0.82;
+  }
+}
+:root[data-theme="dark"] {
+  --k-wall: #25242c;
+  --k-wall-ink: #d9d2c2;
+  --k-dado: #214138;
+  --k-dado-dark: #172e28;
+  --k-band: #0f211c;
+  --k-wood: #573718;
+  --k-wood-2: #3c250f;
+  --k-wood-hi: #70481f;
+  --k-board: #173a75;
+  --k-board-edge: #0b2148;
+  --k-paper: #f1ead9;
+  --k-stamp-ink: #8fb0ff;
+  --k-room-dim: 0.82;
+}
+
+/* ---------- the signboard (top bar) ---------- */
+.app {
+  background: var(--k-wall);
+}
+.topbar {
+  background: linear-gradient(rgba(255, 255, 255, 0.14), transparent 45%), var(--k-board);
+  border-bottom: 4px solid var(--k-board-edge);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.25);
+  backdrop-filter: none;
+  color: #fff;
+}
+.topbar .wordmark {
+  color: #fff;
+}
+@media (min-width: 761px) {
+  .topbar .topnav-btn {
+    color: rgba(255, 255, 255, 0.86);
+  }
+  .topbar .topnav-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+  }
+  .topbar .topnav-btn.on {
+    background: #fff;
+    color: var(--k-board);
+  }
+}
+
+/* ---------- the scene ---------- */
+.k-scene {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  color: var(--k-wall-ink);
+}
+.k-wall {
+  background:
+    radial-gradient(520px 260px at 12% 30%, rgba(120, 90, 40, 0.07), transparent 70%),
+    radial-gradient(420px 300px at 88% 70%, rgba(120, 90, 40, 0.06), transparent 70%),
+    var(--k-wall);
+}
+.k-wall-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 22px 24px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.k-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+}
+.k-clock {
+  width: 80px;
+  height: 80px;
+  flex: none;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.32));
+}
+
+/* the red LED token board */
+.k-led {
+  position: relative;
+  min-width: 320px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: linear-gradient(#3b3b42, #1e1e23);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.k-led-screw {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: radial-gradient(#c8c8c8, #555);
+}
+.k-led-screw.r {
+  left: auto;
+  right: 5px;
+}
+.k-led-screen {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 16px;
+  border-radius: 5px;
+  background: var(--k-led-bg);
+  color: var(--k-led);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  text-shadow: 0 0 6px rgba(255, 74, 54, 0.9), 0 0 16px rgba(255, 74, 54, 0.45);
+}
+.k-led-screen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle, transparent 0.9px, rgba(0, 0, 0, 0.55) 1.3px) 0 0 / 3px 3px;
+}
+.k-led-line {
+  font-size: calc(13px * var(--fs, 1));
+  line-height: 1.5;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.k-led-line.small {
+  font-size: calc(11px * var(--fs, 1));
+  opacity: 0.85;
+}
+.k-led-line.big {
+  height: 46px;
+  font-size: calc(40px * var(--fs, 1));
+  line-height: 46px;
+  letter-spacing: 0.1em;
+}
+.k-led-line.big span {
+  display: inline-block;
+}
+.blink {
+  animation: k-blink 1s steps(2, jump-none) infinite;
+}
+@keyframes k-blink {
+  50% {
+    opacity: 0.15;
+  }
+}
+
+/* services board, window, notice board */
+.k-mid {
+  display: grid;
+  grid-template-columns: 214px minmax(0, 1fr) 214px;
+  gap: 22px;
+  align-items: end;
+}
+.k-services {
+  align-self: center;
+  padding: 12px 12px 10px;
+  border-radius: 6px;
+  background: linear-gradient(#f8d24c, #e9b716);
+  color: #231a05;
+  box-shadow: 0 8px 14px rgba(0, 0, 0, 0.28), inset 0 0 0 3px #231a05, inset 0 0 0 5px #f4c531;
+}
+.k-services h2 {
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid #231a05;
+  font-family: var(--font-display);
+  font-size: calc(13px * var(--fs, 1));
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+.k-services ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.k-services button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 4px;
+  font-weight: 750;
+  font-size: calc(14px * var(--fs, 1));
+  text-align: left;
+  color: inherit;
+  transition: background 0.15s, color 0.15s;
+}
+.k-services button:hover,
+.k-services button.on {
+  background: #231a05;
+  color: #f8d24c;
+}
+.k-notice {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 10px 14px;
+  border: 8px solid var(--k-wood);
+  border-radius: 4px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.06) 1px, transparent 1.4px) 0 0 / 5px 5px, #2f6b55;
+  box-shadow: 0 8px 14px rgba(0, 0, 0, 0.28), inset 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.k-notice h2 {
+  font-size: calc(11px * var(--fs, 1));
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.85);
+}
+.k-pin {
+  position: relative;
+  padding: 13px 10px 8px;
+  background: var(--k-paper);
+  color: var(--k-ink);
+  font-size: calc(12.5px * var(--fs, 1));
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.32);
+}
+.k-pin::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff9c8a, #c63f2a 65%);
+  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.35);
+}
+.k-pin.n1 {
+  transform: rotate(-2deg);
+}
+.k-pin.n2 {
+  transform: rotate(1.6deg);
+  background: #fff5bf;
+}
+.k-pin.n3 {
+  transform: rotate(-1deg);
+  background: #e4f1ff;
+}
+
+/* the window */
+.k-window {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.k-plate {
+  position: relative;
+  z-index: 3;
+  margin-bottom: -13px;
+  padding: 5px 20px;
+  border: 2px solid #fff;
+  border-radius: 4px;
+  outline: 2px solid var(--k-board);
+  background: var(--k-board);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: calc(15px * var(--fs, 1));
+  font-weight: 700;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.32);
+}
+.k-opening {
+  position: relative;
+  width: 100%;
+  height: 300px;
+  overflow: hidden;
+  border: 14px solid var(--k-wood);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: #1a1a1a;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.45), 0 10px 24px rgba(0, 0, 0, 0.32);
+}
+.k-room {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#d2dcc5 0 56%, #6f9a86 56% 57.5%, #84ad99 57.5% 100%);
+  filter: brightness(var(--k-room-dim));
+}
+.k-room::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 40%, transparent 45%, rgba(0, 0, 0, 0.34));
+}
+.k-tube {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  width: 44%;
+  height: 7px;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 0 18px 6px rgba(255, 255, 255, 0.75), 0 0 60px 22px rgba(220, 240, 255, 0.35);
+  animation: k-flicker 9s infinite;
+}
+@keyframes k-flicker {
+  0%,
+  91%,
+  95%,
+  100% {
+    opacity: 1;
+  }
+  93% {
+    opacity: 0.5;
+  }
+  94% {
+    opacity: 0.9;
+  }
+}
+/* a ceiling fan, seen from below */
+.k-fan {
+  position: absolute;
+  top: 26px;
+  left: 16%;
+  width: 124px;
+  height: 124px;
+  transform: scaleY(0.26);
+}
+.k-fan::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px;
+  border-radius: 50%;
+  background: #4a3d31;
+}
+.k-fan span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 60px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 3px 9px 9px 3px;
+  background: #6f5d4a;
+  transform-origin: 0 50%;
+  animation: k-blade 0.8s linear infinite;
+}
+.k-fan span:nth-child(2) {
+  animation-delay: -0.2667s;
+}
+.k-fan span:nth-child(3) {
+  animation-delay: -0.5333s;
+}
+@keyframes k-blade {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.k-shelf {
+  position: absolute;
+  right: 5%;
+  top: 64px;
+  width: 25%;
+  height: 96px;
+  border: 5px solid #5b3b22;
+  background:
+    linear-gradient(#5b3b22, #5b3b22) 0 50% / 100% 5px no-repeat,
+    repeating-linear-gradient(90deg, #d8c183 0 9px, #c9dcc0 9px 17px, #f0c9b8 17px 24px, #b9c8da 24px 33px, #e9d59c 33px 40px);
+}
+.k-cal {
+  position: absolute;
+  left: 6%;
+  top: 74px;
+  width: 42px;
+  text-align: center;
+  border-top: 10px solid #c63f2a;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+}
+.k-cal b {
+  display: block;
+  font-family: var(--font-display);
+  font-size: calc(19px * var(--fs, 1));
+  line-height: 1.15;
+  color: #23202b;
+}
+.k-cal i {
+  display: block;
+  padding-bottom: 2px;
+  font-style: normal;
+  font-size: calc(9px * var(--fs, 1));
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #5c5666;
+}
+.k-room .k-clerk {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: min(310px, 64%);
+  transform: translateX(-50%);
+}
+/* iron bars, with the arched pass-through cut out in the middle */
+.k-grill {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(#2f2d33, #2f2d33) 0 36% / 100% 5px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 30px, #2f2d33 30px 36px, #5a5761 36px 37px, transparent 37px 38px);
+  -webkit-mask: radial-gradient(ellipse 31% 88% at 50% 100%, transparent 97%, #000 100%);
+  mask: radial-gradient(ellipse 31% 88% at 50% 100%, transparent 97%, #000 100%);
+}
+.k-glass {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.2) 0 11%, transparent 11% 30%, rgba(255, 255, 255, 0.09) 30% 36%, transparent 36%);
+}
+.k-hole {
+  display: none;
+}
+.k-speech-wrap {
+  position: absolute;
+  z-index: 4;
+  top: 44px;
+  left: 57%;
+  max-width: 40%;
+}
+.k-speech {
+  position: relative;
+  padding: 10px 14px;
+  border-radius: 16px 16px 16px 4px;
+  background: #fff;
+  color: var(--k-ink);
+  font-size: calc(15px * var(--fs, 1));
+  font-weight: 650;
+  line-height: 1.35;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.32);
+}
+.k-speech::after {
+  content: "";
+  position: absolute;
+  left: -9px;
+  bottom: 6px;
+  border: 8px solid transparent;
+  border-right-color: #fff;
+  border-left: 0;
+}
+.k-speech p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.k-sill {
+  position: relative;
+  width: calc(100% + 36px);
+  height: 26px;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(var(--k-wood-hi), var(--k-wood) 32%, var(--k-wood-2));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22);
+}
+.k-slot {
+  position: absolute;
+  left: 50%;
+  top: 9px;
+  width: 46%;
+  height: 8px;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: #120a05;
+  box-shadow: inset 0 2px 3px #000, 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: box-shadow 0.3s;
+}
+.k-sill.busy .k-slot {
+  box-shadow: inset 0 2px 3px #000, 0 0 16px 3px rgba(255, 224, 160, 0.75);
+}
+
+/* the clerk, alive */
+.k-clerk {
+  display: block;
+  overflow: visible;
+}
+.k-eyes,
+.k-head,
+.k-arm-wave,
+.k-arm-write {
+  transform-box: fill-box;
+}
+.k-eyes {
+  transform-origin: center;
+  animation: k-eye 4.6s infinite;
+}
+@keyframes k-eye {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  96.5% {
+    transform: scaleY(0.1);
+  }
+}
+.k-head {
+  transform-origin: 50% 92%;
+  animation: k-nod 6s ease-in-out infinite;
+}
+@keyframes k-nod {
+  50% {
+    transform: rotate(1.8deg);
+  }
+}
+.mood-working .k-head {
+  animation: k-look 2.4s ease-in-out infinite;
+}
+@keyframes k-look {
+  0%,
+  100% {
+    transform: rotate(4deg) translateY(2px);
+  }
+  50% {
+    transform: rotate(6.5deg) translateY(3px);
+  }
+}
+.mood-done .k-head {
+  animation: k-nod 1.2s ease-in-out infinite;
+}
+.k-arm-wave {
+  display: none;
+  transform-origin: 85% 100%;
+}
+.mood-calling .k-arm-wave {
+  display: block;
+  animation: k-wave 0.6s ease-in-out infinite alternate;
+}
+@keyframes k-wave {
+  from {
+    transform: rotate(-8deg);
+  }
+  to {
+    transform: rotate(14deg);
+  }
+}
+.k-arm-write {
+  transform-origin: 100% 0;
+}
+.mood-working .k-arm-write {
+  animation: k-write 0.45s ease-in-out infinite alternate;
+}
+@keyframes k-write {
+  to {
+    transform: translateX(-10px) rotate(-3deg);
+  }
+}
+.k-stamp-hand {
+  opacity: 0;
+}
+.mood-done .k-stamp-hand {
+  opacity: 1;
+}
+.k-steam {
+  opacity: 0;
+  animation: k-steam 2.8s ease-in-out infinite;
+}
+.k-steam.s2 {
+  animation-delay: 1.3s;
+}
+@keyframes k-steam {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  40% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
+/* sample requests, as sticky notes */
+.k-samples {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 4px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  overflow: hidden;
+}
+.k-samples button {
+  padding: 12px 16px 14px;
+  border-radius: 2px 2px 16px 2px;
+  background: linear-gradient(170deg, #fff2ad, #ffe58a);
+  color: #3b2812;
+  font-family: var(--font-hand);
+  font-size: calc(17px * var(--fs, 1));
+  line-height: 1.3;
+  box-shadow: 0 8px 14px -8px rgba(40, 25, 0, 0.5);
+}
+
+/* ---------- the wooden ledge ---------- */
+.k-ledge {
+  position: relative;
+  z-index: 2;
+  border-top: 4px solid var(--k-wood-hi);
+  background:
+    repeating-linear-gradient(91deg, rgba(0, 0, 0, 0.06) 0 2px, transparent 2px 11px),
+    linear-gradient(var(--k-wood), var(--k-wood-2));
+  box-shadow: 0 14px 20px -8px rgba(0, 0, 0, 0.5), inset 0 3px 0 rgba(255, 255, 255, 0.16);
+}
+.k-ledge-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 22px 24px 26px;
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+}
+.k-dispenser {
+  position: relative;
+  width: 150px;
+  height: 104px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 14px;
+  border-radius: 14px 14px 8px 8px;
+  background: linear-gradient(#ece8df, #c7c1b3);
+  box-shadow: 0 10px 18px rgba(0, 0, 0, 0.42), inset 0 2px 0 #fff;
+}
+.k-dispenser-top {
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--fs, 1));
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #3a3a40;
+}
+.k-dispenser-light {
+  width: 10px;
+  height: 10px;
+  margin-top: 9px;
+  border-radius: 50%;
+  background: #3ddc84;
+  box-shadow: 0 0 8px #3ddc84;
+}
+.k-dispenser.printing .k-dispenser-light {
+  background: #ffb020;
+  box-shadow: 0 0 10px #ffb020;
+  animation: k-blink 0.3s steps(2, jump-none) infinite;
+}
+.k-dispenser-mouth {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: 74px;
+  height: 9px;
+  border-radius: 4px;
+  background: #17140f;
+  box-shadow: inset 0 2px 3px #000;
+}
+.k-ticket-fresh {
+  position: absolute;
+  top: 78px;
+  left: 26px;
+  z-index: 1;
+  width: 98px;
+}
+
+/* a token ticket (thermal paper) */
+.k-ticket {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 152px;
+  padding: 12px 10px 12px;
+  border-top: 2px dashed rgba(0, 0, 0, 0.22);
+  border-bottom: 2px dashed rgba(0, 0, 0, 0.22);
+  background: var(--k-paper);
+  color: var(--k-ink);
+  text-align: center;
+  font-family: var(--font-mono);
+  box-shadow: 0 8px 14px -6px rgba(0, 0, 0, 0.45);
+}
+.k-ticket-head {
+  font-size: calc(10px * var(--fs, 1));
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--k-ink-2);
+}
+.k-ticket b {
+  font-size: calc(34px * var(--fs, 1));
+  line-height: 1.05;
+  letter-spacing: 0.06em;
+}
+.k-ticket-title {
+  margin-top: 4px;
+  font-family: var(--font-ui);
+  font-size: calc(12.5px * var(--fs, 1));
+  font-weight: 650;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.k-ticket-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: calc(10.5px * var(--fs, 1));
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.k-ticket-status .mark {
+  width: 15px;
+  height: 15px;
+}
+.k-ticket-time {
+  font-size: calc(10px * var(--fs, 1));
+  color: var(--k-ink-2);
+}
+.k-ticket.is-need {
+  outline: 3px solid var(--marigold);
+  animation: k-call 1.2s ease-in-out infinite;
+}
+@keyframes k-call {
+  50% {
+    box-shadow: 0 0 0 7px rgba(238, 138, 27, 0.35), 0 8px 14px -6px rgba(0, 0, 0, 0.45);
+  }
+}
+
+/* the slip, as a printed government form */
+.k-form {
+  --ink: var(--k-ink);
+  --ink-2: var(--k-ink-2);
+  --ink-3: #8b8474;
+  --line: var(--k-rule);
+  --surface-3: #efe7d3;
+  --marigold-ink: var(--k-ink);
+  border: 1px solid #d8cfb8;
+  border-radius: 3px;
+  background: var(--k-paper);
+  color: var(--k-ink);
+  box-shadow: 0 14px 22px -10px rgba(0, 0, 0, 0.6);
+  transform-origin: 50% 0;
+}
+.k-form::before {
+  display: none;
+}
+.k-form .slip-head {
+  padding-top: 16px;
+  border-bottom: 2px solid var(--k-ink);
+}
+.k-form .slip-title {
+  font-family: var(--font-display);
+  font-size: calc(13px * var(--fs, 1));
+  letter-spacing: 0.1em;
+}
+
+/* ---------- the counter front, with your tokens ---------- */
+.k-tokens {
+  flex: 1;
+  border-top: 6px solid var(--k-band);
+  background: linear-gradient(var(--k-dado), var(--k-dado-dark));
+  color: #fff;
+}
+.k-tokens-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px 24px 70px;
+}
+.k-tokens h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: calc(12px * var(--fs, 1));
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.92);
+}
+.k-tokens h2 .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #fff;
+  font-size: calc(13px * var(--fs, 1));
+  letter-spacing: 0;
+  text-transform: none;
+  text-decoration: none;
+}
+.k-tokens-empty {
+  font-size: calc(14px * var(--fs, 1));
+  color: rgba(255, 255, 255, 0.88);
+}
+.k-rail {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  overflow-x: auto;
+  padding: 10px 6px 16px;
+}
+
+/* ---------- an open request: the wall, and paper for what is written on the ledge ---------- */
+.file-view .chat {
+  background: var(--k-wall);
+}
+.file-view .composer {
+  border: 1px solid #d8cfb8;
+  border-radius: 4px;
+  background: var(--k-paper);
+  color: var(--k-ink);
+}
+.file-view .composer textarea {
+  font-family: var(--font-hand);
+  font-size: calc(19px * var(--fs, 1));
+  color: var(--k-ink);
+}
+.file-view .composer textarea::placeholder {
+  color: #8b8474;
+}
+.file-view .composer .mic-btn {
+  color: var(--k-ink-2);
+}
+.file-view .panel {
+  border-radius: 4px;
+}
+.file-view .panel::before {
+  display: none;
+}
+
+/* ---------- responsive ---------- */
+@media (max-width: 900px) {
+  .k-mid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .k-window {
+    order: 1;
+  }
+  .k-services {
+    order: 2;
+    align-self: stretch;
+  }
+  .k-services ul {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .k-services button {
+    flex: none;
+    width: auto;
+    white-space: nowrap;
+  }
+  .k-notice {
+    display: none;
+  }
+  .k-wall-inner {
+    padding: 16px 14px 0;
+  }
+  .k-top {
+    gap: 14px;
+  }
+  .k-led {
+    min-width: 0;
+    flex: 1;
+  }
+  .k-led-line.big {
+    height: 38px;
+    font-size: calc(32px * var(--fs, 1));
+    line-height: 38px;
+  }
+  .k-clock {
+    width: 62px;
+    height: 62px;
+  }
+  .k-opening {
+    height: 236px;
+    border-width: 10px;
+  }
+  .k-sill {
+    width: calc(100% + 20px);
+  }
+  .k-speech-wrap {
+    top: 30px;
+    left: 52%;
+    max-width: 46%;
+  }
+  .k-speech {
+    font-size: calc(13.5px * var(--fs, 1));
+  }
+  .k-fan {
+    left: 4%;
+    width: 96px;
+    height: 96px;
+  }
+  .k-fan span {
+    width: 46px;
+  }
+  .k-ledge-inner {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 18px 14px 22px;
+    gap: 18px;
+  }
+  .k-dispenser {
+    order: 2;
+    margin: 0 auto 96px;
+  }
+  .k-tokens-inner {
+    padding: 18px 14px 100px;
+  }
+}
+
+/* ==========================================================================
+   Refinements: a more lived-in office.
+   ========================================================================== */
+
+/* two-tone wall: cream distemper above, oil-painted dado below */
+.k-wall {
+  background:
+    linear-gradient(transparent 0 66%, var(--k-band) 66% calc(66% + 4px), transparent calc(66% + 4px)),
+    linear-gradient(transparent 0 66%, color-mix(in oklab, var(--k-dado) 72%, var(--k-wall)) 66% 100%),
+    radial-gradient(520px 260px at 12% 30%, rgba(120, 90, 40, 0.07), transparent 70%),
+    radial-gradient(420px 300px at 88% 40%, rgba(120, 90, 40, 0.06), transparent 70%),
+    var(--k-wall);
+}
+
+/* bilingual signboard */
+.k-kendra {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.1;
+  text-align: left;
+}
+.k-kendra b {
+  font-family: var(--font-display);
+  font-size: calc(19px * var(--fs, 1));
+  font-weight: 700;
+  color: #fff;
+}
+.k-kendra i {
+  font-style: normal;
+  font-size: calc(9.5px * var(--fs, 1));
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* the board's wiring conduit, and a scrolling welcome line */
+.k-top .k-led::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -22px;
+  width: 6px;
+  height: 22px;
+  margin-left: -3px;
+  background: linear-gradient(90deg, #8d8d93, #d6d6da 45%, #8d8d93);
+}
+.k-ticker {
+  position: relative;
+  height: 1.5em;
+  overflow: hidden;
+}
+.k-ticker span {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  white-space: nowrap;
+  animation: k-marquee 16s linear infinite;
+}
+@keyframes k-marquee {
+  to {
+    left: 0;
+    transform: translateX(-100%);
+  }
+}
+
+/* the room: sized from the window, with a full desk, a steel almirah and a fan on its rod */
+.k-opening {
+  container-type: inline-size;
+}
+.k-room {
+  --cw: clamp(230px, 58cqw, 360px);
+}
+.k-room .k-clerk {
+  width: var(--cw);
+}
+.k-deskslab {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--cw) * 0.1);
+  background: linear-gradient(#9a6a3c 0 4px, #7a4d27 4px);
+}
+.k-almirah {
+  position: absolute;
+  left: 3%;
+  bottom: calc(var(--cw) * 0.1);
+  width: 17%;
+  height: 50%;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(90deg, #879b92 0 48.5%, #5b6e65 48.5% 51.5%, #8ea299 51.5%);
+  box-shadow: inset 0 0 0 2px #55685f, inset 0 3px 0 2px rgba(255, 255, 255, 0.18);
+}
+.k-almirah::before {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 14%;
+  top: -15px;
+  height: 15px;
+  background: repeating-linear-gradient(#e9d59c 0 4px, #c9dcc0 4px 8px, #f0c9b8 8px 12px, #d8c183 12px 15px);
+}
+.k-almirah::after {
+  content: "";
+  position: absolute;
+  left: 56%;
+  top: 44%;
+  width: 3px;
+  height: 18px;
+  border-radius: 2px;
+  background: #2f2d33;
+}
+.k-fanrod {
+  position: absolute;
+  top: 0;
+  left: calc(16% + 60px);
+  width: 4px;
+  height: 44px;
+  background: #4a3d31;
+}
+.k-fan {
+  top: -20px;
+}
+.k-cal {
+  top: 84px;
+  left: 23%;
+}
+/* depth: the wall is thick, so the frame casts a shadow into the room */
+.k-glass {
+  box-shadow:
+    inset 0 14px 16px -8px rgba(0, 0, 0, 0.55),
+    inset 12px 0 16px -10px rgba(0, 0, 0, 0.45),
+    inset -12px 0 16px -10px rgba(0, 0, 0, 0.45);
+}
+
+/* when the job is done, he brings the stamp down */
+.k-stamp-hand {
+  transform-box: fill-box;
+}
+.mood-done .k-pen-in-hand {
+  display: none;
+}
+.mood-done .k-arm-write,
+.mood-done .k-stamp-hand {
+  animation: k-thump 1.8s ease-in infinite;
+}
+@keyframes k-thump {
+  0%,
+  55%,
+  100% {
+    transform: translateY(-16px);
+  }
+  68% {
+    transform: translateY(0);
+  }
+  78% {
+    transform: translateY(-16px);
+  }
+}
+
+/* the ledge: where slips go in, and the things that live on it */
+.k-ledge::before {
+  content: "▲   पर्ची यहाँ दें  ·  HAND SLIPS IN HERE   ▲";
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: calc(10px * var(--fs, 1));
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: rgba(255, 240, 210, 0.72);
+  pointer-events: none;
+}
+.k-ledge-inner {
+  position: relative;
+  padding-top: 42px;
+}
+.k-ledge-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  align-self: stretch;
+}
+.k-props {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: auto;
+}
+.k-bell {
+  width: 60px;
+  filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.38));
+}
+.k-bell svg {
+  display: block;
+  width: 100%;
+  transform-origin: 50% 90%;
+}
+.k-bell.ringing svg {
+  animation: k-ring 2.4s ease-in-out infinite;
+}
+.k-bell svg.struck {
+  animation: k-struck 0.5s ease-out;
+}
+@keyframes k-ring {
+  0%,
+  78%,
+  100% {
+    transform: rotate(0);
+  }
+  82% {
+    transform: rotate(-9deg);
+  }
+  86% {
+    transform: rotate(8deg);
+  }
+  90% {
+    transform: rotate(-6deg);
+  }
+  94% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes k-struck {
+  20% {
+    transform: scale(1.08, 0.9);
+  }
+  45% {
+    transform: rotate(-7deg);
+  }
+  70% {
+    transform: rotate(5deg);
+  }
+}
+.k-stamppad {
+  width: 76px;
+  filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.38));
+}
+.k-chainpen {
+  position: absolute;
+  top: -12px;
+  right: 14px;
+  z-index: 2;
+  width: 104px;
+  transform: rotate(20deg);
+  pointer-events: none;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.38));
+}
+.k-ticket-fresh {
+  z-index: 3;
+}
+
+@media (max-width: 900px) {
+  .k-kendra b {
+    font-size: calc(17px * var(--fs, 1));
+  }
+  .k-ledge::before {
+    letter-spacing: 0.1em;
+  }
+  .k-ledge-side {
+    order: 2;
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 28px;
+  }
+  .k-dispenser {
+    margin: 0 0 96px;
+  }
+  .k-props {
+    margin-top: 44px;
+  }
+  .k-chainpen {
+    width: 84px;
+    top: -6px;
+    right: 6px;
+  }
+  .k-fanrod {
+    left: calc(4% + 46px);
+  }
+  .k-cal {
+    left: 24%;
+  }
+}
+
+/* phones: keep the form's heading tidy and the ledge compact */
+@media (max-width: 900px) {
+  .k-form .slip-head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding-right: 18px;
+  }
+  .k-form .slip-title {
+    letter-spacing: 0.06em;
+  }
+  .k-form .slip-to {
+    white-space: nowrap;
+  }
+  .k-dispenser {
+    margin: 0 0 72px;
+  }
+}
+
+/* ==========================================================================
+   An open request: one window, one paper ("ek khidki, ek parchi").
+   A single centred column, the same on a phone and a desktop: a quiet top row
+   on the wall, the window, Saathi's one sentence under the sill, and exactly
+   one paper on the wooden ledge, with at most one quiet button under it.
+   Everything below the top row is one scroller; nothing scrolls inside it.
+   Every rule here is scoped under .k-one (or .sheet, for the record), so the
+   home screen cannot be changed from here.
+   ========================================================================== */
+
+/* Paper keeps paper colours in dark theme: dark ink on cream for everything
+   printed or written on it, including fields and buttons. */
+.k1-say,
+.k1-paper,
+.k-reg {
+  color-scheme: light;
+  --ink: var(--k-ink);
+  --ink-2: var(--k-ink-2);
+  --ink-3: #766f62;
+  --line: var(--k-rule);
+  --line-2: #cdbf9f;
+  --surface: var(--k-paper);
+  --surface-2: #f6efdc;
+  --surface-3: #efe7d3;
+  --accent-ink: #2a2766;
+  --indigo-2: #3d3a8f;
+  --indigo-soft: #e7e6f7;
+  --marigold: #ee8a1b;
+  --marigold-ink: #a3560a;
+  --marigold-soft: #fde9cf;
+  --leaf: #1f8a5b;
+  --vermilion: #c63f2a;
+  --vermilion-soft: #fae2dc;
+  --slate: #6b6880;
+  --blue-ink: #1f3f8f;
+  --focus: 0 0 0 3px rgba(238, 138, 27, 0.55);
+  color: var(--k-ink);
+}
+
+/* ---- the shell ---- */
+.k-one {
+  --focus: 0 0 0 3px rgba(246, 165, 59, 0.9);
+  background: var(--k-wall);
+  color: var(--k-wall-ink);
+  perspective: none;
+  overflow: hidden;
+}
+.k1-top {
+  flex: none;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 16px;
+}
+.k1-topbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1.5px solid color-mix(in oklab, var(--k-wall-ink) 24%, transparent);
+  border-radius: 10px;
+  color: var(--k-wall-ink);
+  font-size: calc(15px * var(--fs, 1));
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+.k1-topbtn:hover {
+  background: color-mix(in oklab, var(--k-wall-ink) 10%, transparent);
+}
+.k1-topbtn-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* one bump, when a receipt has just gone into the record */
+.k1-bump {
+  animation: k1-bump 0.5s ease-out 1;
+}
+@keyframes k1-bump {
+  40% {
+    transform: scale(1.16);
+  }
+}
+.k1-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  scroll-padding-bottom: 96px;
+  overscroll-behavior: contain;
+}
+.k1-scroll > .banner {
+  flex: none;
+}
+
+/* ---- the window: its height is fixed per screen size and never changes ---- */
+.k1-window {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding: 6px 34px 0;
+  background:
+    linear-gradient(transparent 0 72%, var(--k-band) 72% calc(72% + 4px), transparent calc(72% + 4px)),
+    linear-gradient(transparent 0 72%, color-mix(in oklab, var(--k-dado) 72%, var(--k-wall)) 72% 100%),
+    var(--k-wall);
+}
+.k-one .k-window {
+  width: min(100%, 560px);
+}
+.k-one .k-opening {
+  height: clamp(150px, 24vh, 230px);
+  container-type: size;
+}
+.k-one .k-room {
+  --cw: min(clamp(140px, 58cqw, 360px), 118cqh);
+}
+.k-one .k-cal {
+  display: none;
+}
+.k-one .k-shelf {
+  top: 18%;
+  height: 42%;
+}
+/* He waves twice and holds his hand up; he stamps twice and rests; when it
+   could not be done his head dips and stays. (At home these loop.) */
+.k-one .mood-calling .k-arm-wave {
+  animation: k-wave 0.6s ease-in-out 4 alternate both;
+}
+.k-one .mood-done .k-arm-write,
+.k-one .mood-done .k-stamp-hand,
+.k-one .mood-done .k-head {
+  animation-iteration-count: 2;
+}
+.mood-sorry .k-head {
+  animation: none;
+  transform: rotate(5deg) translateY(3px);
+}
+
+/* ---- the ledge: wood, full width, filling the rest ---- */
+.k1-ledge {
+  flex: 1 0 auto;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px max(20px, env(safe-area-inset-bottom));
+  border-top: 4px solid var(--k-wood-hi);
+  background:
+    repeating-linear-gradient(91deg, rgba(0, 0, 0, 0.06) 0 2px, transparent 2px 11px),
+    linear-gradient(var(--k-wood), var(--k-wood-2));
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.16);
+}
+.k1-ledge > :not(.k-chit-fly) {
+  width: min(560px, 100%);
+}
+/* The column is centred on the pane, not on what is left beside the scrollbar,
+   so it does not step sideways when a long paper brings the scrollbar in. */
+@media (min-width: 761px) {
+  .k-one {
+    container-type: inline-size;
+  }
+  .k1-scroll {
+    --k1-sb: calc(100cqw - 100%); /* the scrollbar's width: 0 when there is none */
+  }
+  .k1-window {
+    padding-left: calc(34px + var(--k1-sb));
+  }
+  .k1-ledge {
+    padding-left: calc(16px + var(--k1-sb));
+  }
+}
+
+/* ---- Saathi's sentence: a paper-coloured bubble, tail up at the arch ---- */
+.k1-say {
+  position: relative;
+  z-index: 3;
+  margin-top: -12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 4px 4px 14px;
+  border-radius: 12px;
+  background: var(--k-paper);
+  box-shadow: 0 8px 16px -8px rgba(0, 0, 0, 0.55);
+}
+.k1-say::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  margin-left: -9px;
+  border: 9px solid transparent;
+  border-top: 0;
+  border-bottom-color: var(--k-paper);
+}
+.k1-say.is-turn {
+  padding-left: 10px;
+  border-left: 4px solid var(--marigold);
+}
+.k1-say-text {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+}
+/* no Listen button (the browser cannot speak): the sentence keeps the same inset on the right */
+.k1-say-text:last-child {
+  padding-right: 10px;
+}
+.k1-say-text p {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: calc(17px * var(--fs, 1));
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.k1-say-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 1.3em;
+  color: var(--k-ink-2);
+}
+.k1-say.is-turn .k1-say-icon {
+  color: var(--marigold-ink);
+}
+.k1-say .listen-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--k-ink);
+  font-size: calc(14px * var(--fs, 1));
+  font-weight: 700;
+  white-space: nowrap;
+}
+.k1-say .listen-btn.on {
+  border-color: var(--k-ink);
+  background: var(--k-ink);
+  color: var(--k-paper);
+}
+
+/* your note, going in through the slot */
+.k-chit-fly {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 4;
+  max-width: 70%;
+  margin-left: -80px;
+  padding: 6px 14px;
+  background: repeating-linear-gradient(transparent 0 21px, var(--k-rule) 21px 22px), var(--k-paper);
+  color: #1f3f8f;
+  font-family: var(--font-hand);
+  font-size: calc(17px * var(--fs, 1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 6px 12px -6px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+/* ---- the one paper, and the one quiet button under it ---- */
+.k1-out {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transform-origin: 50% 0;
+}
+.k1-paper {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid #d8cfb8;
+  border-radius: 3px;
+  background: var(--k-paper);
+  box-shadow: 0 14px 22px -10px rgba(0, 0, 0, 0.6);
+}
+.k1-paper.is-ticket {
+  border-width: 2px 0;
+  border-style: dashed;
+  border-color: rgba(0, 0, 0, 0.24);
+}
+.k1-paper.is-receipt {
+  border-top: 6px solid var(--leaf);
+}
+.k1-paper.tone-failed {
+  border-top-color: var(--vermilion);
+}
+.k1-paper.tone-stopped {
+  border-top-color: var(--slate);
+}
+.k1-paper.tone-pay {
+  border-top-color: var(--marigold);
+}
+:root .k-one .k1-paper .stamp {
+  mix-blend-mode: multiply;
+}
+.k1-more {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  color: #fff3df;
+  font-size: calc(15px * var(--fs, 1));
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 243, 223, 0.55);
+  text-underline-offset: 4px;
+}
+.k1-more:hover {
+  background: rgba(0, 0, 0, 0.2);
+}
+.k1-more:focus-visible,
+.k1-topbtn:focus-visible {
+  box-shadow: var(--focus);
+}
+/* Keyboard focus is drawn as an outline here: the primary and Yes buttons have
+   shadows of their own, which would hide the app's shadow ring. */
+.k-one .btn:focus-visible,
+.k-one .k1-topbtn:focus-visible,
+.k-one .k1-more:focus-visible,
+.k-one .k1-small:focus-visible,
+.k-one .k1-ref:focus-visible,
+.k-one .listen-btn:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+.k1-paper .btn:focus-visible {
+  outline-color: var(--k-ink);
+}
+/* while speaking, the Listen button's text is paper-coloured: its own colour would vanish on the bubble */
+.k1-say .listen-btn.on:focus-visible {
+  outline-color: var(--k-ink);
+}
+/* the top row sits just under the clipped top edge of the screen: keep the outline inside it */
+.k-one .k1-topbtn:focus-visible {
+  outline-offset: -1px;
+}
+.k-one .composer:focus-within {
+  border-color: var(--k-ink);
+  box-shadow: var(--focus);
+}
+
+/* every paper: headline, timer on its own line, body, one full-width button */
+.k1-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.k1-head h2 {
+  font-family: var(--font-display);
+  font-size: calc(20px * var(--fs, 1));
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.k1-head-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  color: var(--k-ink);
+}
+.k1-timer {
+  margin-top: -4px;
+}
+.k-one .countdown {
+  gap: 6px;
+  padding: 0;
+  background: none;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: calc(14px * var(--fs, 1));
+  font-weight: 600;
+  white-space: normal;
+}
+.k-one .countdown.urgent {
+  background: none;
+  color: var(--vermilion);
+  font-weight: 800;
+}
+.k-one .k1-primary {
+  width: 100%;
+  height: auto;
+  min-height: 52px;
+  padding: 8px 18px;
+  border-radius: 12px;
+  font-size: calc(16px * var(--fs, 1));
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+}
+.k1-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--accent-ink);
+  font-size: calc(14px * var(--fs, 1));
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.k1-small:hover {
+  text-decoration-color: var(--marigold);
+}
+.k1-label {
+  font-size: calc(11.5px * var(--fs, 1));
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.k1-fine {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: calc(13px * var(--fs, 1));
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+.k1-fine svg {
+  flex: none;
+  margin-top: 2px;
+}
+.k1-prompt {
+  font-size: calc(16px * var(--fs, 1));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the token ticket ---- */
+.k1-ticket-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.k1-ticket-head h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-family: var(--font-mono);
+  line-height: 1;
+}
+.k1-ticket-head h2 small {
+  font-size: calc(12px * var(--fs, 1));
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.k1-ticket-head h2 b {
+  font-size: calc(34px * var(--fs, 1));
+  letter-spacing: 0.06em;
+}
+.k1-ticket-stamp {
+  flex: none;
+  width: 66px;
+  height: 66px;
+  margin: -6px 0;
+  transform: rotate(-9deg);
+}
+.k1-ticket-head + .k1-label {
+  margin-bottom: -8px;
+}
+.k1-request {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-family: var(--font-hand);
+  font-size: calc(20px * var(--fs, 1));
+  line-height: 1.3;
+  color: var(--blue-ink);
+  overflow-wrap: anywhere;
+}
+.k1-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-2);
+}
+.k1-step strong {
+  font-size: calc(18px * var(--fs, 1));
+  font-weight: 800;
+  line-height: 1.3;
+}
+.k1-step.is-reading strong {
+  font-size: calc(16px * var(--fs, 1));
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.k1-dots-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: calc(13.5px * var(--fs, 1));
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.k1-dots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+}
+.k1-dots li {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid #9a927f;
+  border-radius: 50%;
+}
+.k1-dots li.done {
+  border-color: var(--k-ink);
+  background: var(--k-ink);
+  color: var(--k-paper);
+}
+.k1-dots li.done svg {
+  animation: k1-pop 0.3s var(--ease-spring) 1 both;
+}
+.k1-dots li.now {
+  border-color: var(--k-ink);
+}
+.k1-dots li.now::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--k-ink);
+}
+@keyframes k1-pop {
+  from {
+    transform: scale(0);
+  }
+}
+.k1-tasknote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: calc(14.5px * var(--fs, 1));
+  font-style: italic;
+  line-height: 1.4;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.k1-tear {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px -18px 0;
+  padding: 12px 18px 0;
+  border-top: 2px dashed rgba(0, 0, 0, 0.24);
+}
+.k1-tear p {
+  flex: 1 1 200px;
+  font-size: calc(14px * var(--fs, 1));
+  font-weight: 600;
+  line-height: 1.35;
+}
+.k-one .k1-tear .btn {
+  height: auto;
+  min-height: 44px;
+  border-radius: 10px;
+}
+.k1-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.k1-skeleton i {
+  display: block;
+  height: 18px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #efe7d3, #faf5e6, #efe7d3);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.k1-skeleton i:nth-child(1) {
+  width: 42%;
+  height: 34px;
+}
+.k1-skeleton i:nth-child(2) {
+  width: 28%;
+  height: 12px;
+}
+.k1-skeleton i:nth-child(3) {
+  width: 86%;
+  height: 24px;
+}
+.k1-skeleton i:nth-child(4) {
+  width: 54%;
+}
+
+/* ---- slips: the controls sit straight on the paper ---- */
+.k-one .panel {
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.k-one .input {
+  font-size: calc(17px * var(--fs, 1));
+}
+.k-one .field > label {
+  font-size: calc(14px * var(--fs, 1));
+  color: var(--k-ink);
+}
+.k-one .otp {
+  gap: 6px;
+}
+.k-one .otp-box {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  max-width: 56px;
+  height: 58px;
+  border-color: var(--line-2);
+  border-radius: 10px;
+  background: #fffef9;
+}
+/* nothing blinks or pulses on a paper: the caret and the mic are steady */
+.k-one .otp:focus-within .otp-box.caret::after {
+  animation: none;
+}
+.k-one .mic-btn.on {
+  animation: none;
+}
+.k1-otp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.k1-captcha {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.k1-captcha button {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border: 1.5px solid var(--line-2);
+  border-radius: 6px;
+  background: #fff;
+  cursor: zoom-in;
+}
+.k1-captcha img {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 80px;
+  max-height: min(220px, 30vh);
+  object-fit: contain;
+}
+.k1-captcha figcaption {
+  font-size: calc(13px * var(--fs, 1));
+  color: var(--ink-2);
+}
+.k1-captcha-none {
+  padding: 22px 14px;
+  border: 1.5px dashed var(--line-2);
+  border-radius: 6px;
+  text-align: center;
+  font-size: calc(15px * var(--fs, 1));
+  font-weight: 650;
+  color: var(--ink-2);
+}
+.k-one .input-xl {
+  height: 58px;
+}
+.k-one .panel-consent blockquote {
+  max-height: none;
+  overflow: visible;
+  border: 1.5px solid var(--line-2);
+  border-left: 4px solid var(--marigold);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--k-ink);
+  font-size: calc(15.5px * var(--fs, 1));
+  font-style: normal;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.k-one .panel-consent blockquote.is-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.k-one .panel-consent blockquote.is-waiting i {
+  height: 14px;
+  border-radius: 4px;
+  background: var(--surface-3);
+}
+.k-one .panel-consent blockquote.is-waiting i + i {
+  width: 60%;
+}
+.k-one .consent-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.k-one .btn-yes,
+.k-one .btn-no {
+  flex: 1 1 130px;
+  height: auto;
+  min-height: 52px;
+  padding: 8px 14px;
+  border-radius: 12px;
+}
+
+/* ---- chits: what he wrote to you, and what you write to him ---- */
+.k1-said {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.k1-said p {
+  font-size: calc(17px * var(--fs, 1));
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.k1-quick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.k-one .k1-choice {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 48px;
+  padding: 8px 14px;
+  border-width: 1.5px;
+  border-radius: 10px;
+  color: var(--k-ink);
+  font-size: calc(16px * var(--fs, 1));
+  text-align: left;
+  white-space: normal;
+}
+.k1-free {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.k-one .composer {
+  padding: 6px 6px 6px 14px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 6px;
+  background: #fffef9;
+  box-shadow: none;
+}
+.k-one .composer textarea {
+  min-height: 64px;
+  max-height: none;
+  overflow: hidden;
+  font-size: calc(20px * var(--fs, 1));
+  line-height: 1.5;
+  color: var(--blue-ink);
+}
+.k-one .composer textarea::placeholder {
+  color: var(--ink-3);
+}
+.k1-hand {
+  font-family: var(--font-hand);
+  font-size: calc(20px * var(--fs, 1));
+  line-height: 1.4;
+  color: var(--blue-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the receipt ---- */
+.k1-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.k1-receipt-stamp {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 92px;
+  height: 92px;
+  pointer-events: none;
+}
+.k1-receipt .k1-head,
+.k1-goal,
+.k1-office {
+  padding-right: 96px;
+}
+.k1-goal {
+  margin-top: -2px;
+  font-size: calc(16px * var(--fs, 1));
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.k1-office {
+  margin-top: -9px;
+  min-height: 1.4em;
+  font-size: calc(13px * var(--fs, 1));
+  color: var(--ink-2);
+}
+.k1-ref {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 2px dashed var(--line-2);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--k-ink);
+  text-align: left;
+  transition: border-color 0.2s, background 0.2s;
+}
+.k1-ref:hover {
+  border-color: var(--marigold);
+}
+.k1-ref .k1-label {
+  flex-basis: 100%;
+}
+.k1-ref code {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: calc(24px * var(--fs, 1));
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+.k1-ref-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  color: var(--accent-ink);
+  font-size: calc(14px * var(--fs, 1));
+  font-weight: 800;
+}
+.k1-ref.is-copied {
+  border-style: solid;
+  border-color: var(--leaf);
+}
+.k1-ref.is-copied .k1-ref-copy {
+  color: var(--leaf);
+}
+.k1-text {
+  font-size: calc(16px * var(--fs, 1));
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.k1-shots {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.k1-shots .thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.k1-shots .thumb {
+  width: 116px;
+  border-radius: 6px;
+}
+.k1-shots .k1-small {
+  margin: -4px 0 -8px;
+}
+.k1-boxed {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 2px solid var(--k-ink);
+  border-radius: 6px;
+  font-size: calc(14.5px * var(--fs, 1));
+  font-weight: 700;
+  line-height: 1.4;
+}
+.k1-boxed svg {
+  flex: none;
+  margin-top: 2px;
+}
+.k1-quiet-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin: -4px 0 -10px;
+}
+
+/* ---- "Full record": the facts, then the register, then the way to the log ---- */
+.k1-record {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 22px;
+}
+.k1-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+.k1-facts > div:first-child {
+  grid-column: 1 / -1;
+}
+.k1-facts dt {
+  font-size: calc(11px * var(--fs, 1));
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.k1-facts dd {
+  margin: 2px 0 0;
+  font-size: calc(14.5px * var(--fs, 1));
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.k1-facts .is-official {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--leaf);
+}
+.k1-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: calc(12.5px * var(--fs, 1));
+}
+.k1-backstage {
+  height: auto;
+  min-height: 48px;
+  border-radius: 10px;
+}
+.k-reg {
+  position: relative;
+  border: 1px solid var(--k-rule);
+  border-radius: 4px;
+  background: var(--k-paper);
+}
+.k-reg-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.k-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  border-bottom: 1px solid var(--k-rule);
+}
+.k-row:last-child {
+  border-bottom: 0;
+}
+.k-row > * {
+  min-width: 0;
+  padding: 9px 8px;
+}
+.k-row > time {
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--fs, 1));
+  color: var(--k-ink-2);
+}
+.k-row > .k-row-entry {
+  padding-right: 14px;
+  border-left: 1px solid rgba(198, 63, 42, 0.35);
+}
+.k-row-who {
+  display: block;
+  margin-bottom: 2px;
+  font-size: calc(10px * var(--fs, 1));
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--k-ink-2);
+}
+.k-row-entry p {
+  font-size: calc(14.5px * var(--fs, 1));
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.k-row.is-me .k-row-entry p {
+  font-family: var(--font-hand);
+  font-size: calc(19px * var(--fs, 1));
+  line-height: 1.35;
+  color: var(--blue-ink);
+}
+.k-row-entry p.masked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  letter-spacing: 0.1em;
+}
+.k-row.is-sending p {
+  opacity: 0.5;
+}
+.k-row.is-failed {
+  background: var(--vermilion-soft);
+}
+.k-row.is-prompt {
+  background: linear-gradient(90deg, rgba(246, 165, 59, 0.26), rgba(246, 165, 59, 0.07));
+}
+.k-row .prompt-tag {
+  margin: 0 0 4px;
+}
+.k-row .thumbs {
+  position: relative;
+  max-width: 440px;
+}
+.k-row .thumbs::before {
+  content: "";
+  position: absolute;
+  top: -15px;
+  left: 18px;
+  z-index: 2;
+  width: 17px;
+  height: 44px;
+  transform: rotate(-10deg);
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.28));
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 46' fill='none' stroke='%238b90a0' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M5 13v20a4 4 0 0 0 8 0V9A6 6 0 0 0 1 9v27'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.k-row .speak-btn {
+  margin: 4px 0 -2px -4px;
+  color: var(--k-ink-2);
+}
+/* comfortable tap targets inside Full record (the icons stay the same size) */
+@media (pointer: coarse) {
+  .k-reg .k-row .speak-btn {
+    width: 44px;
+    height: 44px;
+    margin: 0 0 -6px -10px;
+  }
+  .k-reg .receipt-foot .speak-btn {
+    margin: -6px 0 -6px -6px;
+  }
+}
+.k-reg .receipt-actions .btn {
+  height: 44px;
+}
+/* the same outline for keyboard focus as on the papers at the window */
+.k-reg .btn:focus-visible {
+  outline: 3px solid var(--k-ink);
+  outline-offset: 2px;
+}
+.k-inkstamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 2px 6px;
+  border: 2px solid #2a4f9c;
+  border-radius: 4px;
+  color: #2a4f9c;
+  font-size: calc(11px * var(--fs, 1));
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.88;
+  transform: rotate(-1.2deg);
+}
+/* a pasted-in receipt takes the full width of the page */
+.k-row.is-receipt {
+  grid-template-columns: minmax(0, 1fr);
+}
+.k-row.is-receipt > time {
+  display: none;
+}
+.k-row.is-receipt > .k-row-entry {
+  padding: 12px 10px 14px;
+  border-left: 0;
+}
+.k-row.is-receipt .receipt {
+  width: 100%;
+  margin: 0;
+}
+.k-row-day {
+  padding: 4px;
+  border-bottom: 1px solid var(--k-rule);
+  background: rgba(0, 0, 0, 0.04);
+  text-align: center;
+  font-size: calc(10.5px * var(--fs, 1));
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--k-ink-2);
+}
+.k-row-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+.k-row-loading i {
+  height: 16px;
+  padding: 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #efe7d3, #faf5e6, #efe7d3);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.k-row-loading i:nth-child(2) {
+  width: 70%;
+}
+.k-row-loading i:nth-child(3) {
+  width: 45%;
+}
+
+@media (max-width: 760px) {
+  .k1-window {
+    padding: 4px 16px 0;
+  }
+  .k-one .k-opening {
+    height: clamp(120px, 22vh, 180px);
+  }
+  .k-one .k-sill {
+    height: 22px;
+  }
+  .k-one .k-slot {
+    top: 7px;
+  }
+  .k1-ledge {
+    padding-inline: 12px;
+  }
+  .k1-paper {
+    padding: 14px;
+  }
+  .k1-tear {
+    margin-inline: -14px;
+    padding-inline: 14px;
+  }
+  .k1-say-text p {
+    font-size: calc(16px * var(--fs, 1));
+  }
+  .k1-receipt-stamp {
+    width: 82px;
+    height: 82px;
+  }
+  .k1-receipt .k1-head,
+  .k1-goal,
+  .k1-office {
+    padding-right: 90px;
+  }
+  .k-row {
+    grid-template-columns: 50px minmax(0, 1fr);
+  }
+  .k-row > * {
+    padding: 8px 6px;
+  }
+}
+
+
+
+/* ==========================================================================
+   Navigation without a bar: the buttons float on the wall, top right.
+   No signboard, no logo. On phones they stay a bottom tab bar.
+   ========================================================================== */
+.app {
+  position: relative;
+}
+.topbar {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  left: auto;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: var(--k-wall-ink);
+  pointer-events: none;
+}
+.topbar > * {
+  pointer-events: auto;
+}
+.topbar .mode-badge {
+  margin: 0;
+  box-shadow: 0 0 0 1px color-mix(in oklab, currentColor 18%, transparent);
+}
+
+@media (min-width: 761px) {
+  /* one soft capsule the colour of the wall, so it reads as part of the room */
+  .topnav {
+    margin: 0;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in oklab, var(--k-wall-ink) 13%, transparent);
+    background: color-mix(in oklab, color-mix(in oklab, var(--k-wall) 76%, #fff) 80%, transparent);
+    backdrop-filter: blur(12px) saturate(1.15);
+    box-shadow:
+      0 10px 22px -14px rgba(40, 25, 5, 0.55),
+      0 1px 2px rgba(40, 25, 5, 0.08);
+  }
+  .topbar .topnav-btn {
+    height: 38px;
+    padding: 0 14px;
+    color: color-mix(in oklab, var(--k-wall-ink) 86%, transparent);
+  }
+  .topbar .topnav-btn:hover {
+    background: color-mix(in oklab, var(--k-wall-ink) 9%, transparent);
+    color: var(--k-wall-ink);
+  }
+  /* where you are: the same blue enamel as the "Counter No. 1" plate */
+  .topbar .topnav-btn.on,
+  .topbar .topnav-btn.on:hover {
+    background: var(--k-board);
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+  .topbar .topnav-btn:focus-visible {
+    outline: none;
+    box-shadow: var(--focus);
+  }
+
+  /* room for the buttons above the hanging board; its rod reaches the ceiling */
+  .k-wall-inner {
+    padding-top: 70px;
+  }
+  .k-top .k-led::before {
+    top: -70px;
+    height: 70px;
+  }
+
+  /* an open request: "Counter" and "Full record" sit together on the left,
+     level with the floating buttons, so one row does the work of two */
+  .k1-top {
+    justify-content: flex-start;
+    min-height: 66px;
+    padding-top: 8px;
+  }
+  /* the log panel takes the right-hand column: the buttons move beside it */
+  .app.with-backstage .topbar {
+    transition: right 0.5s var(--ease-out);
+  }
+}
+@media (min-width: 1241px) {
+  .app.with-backstage .topbar {
+    right: calc(var(--backstage-w) + 16px);
+  }
+}
+
+/* narrow desktop windows, or big text: icons only (the words stay for screen readers and as tooltips) */
+@media (min-width: 761px) and (max-width: 960px) {
+  .topbar .topnav-btn {
+    padding: 0 12px;
+  }
+  .topbar .topnav-btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (min-width: 761px) and (max-width: 1320px) {
+  :root[data-text="large"] .topbar .topnav-btn,
+  :root[data-text="xl"] .topbar .topnav-btn {
+    padding: 0 12px;
+  }
+  :root[data-text="large"] .topbar .topnav-btn > span,
+  :root[data-text="xl"] .topbar .topnav-btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 760px) {
+  /* phones: only the small Live / Demo mark is up here; the buttons are the bottom tab bar */
+  .topbar {
+    top: 8px;
+    right: 10px;
+  }
+  .k-wall-inner {
+    padding-top: 38px;
+  }
+  .k-top .k-led::before {
+    top: -38px;
+    height: 38px;
+  }
+}
+
+/* an open request scrolls under its top row: the paper fades out there instead of being cut by an invisible edge */
+.k1-scroll {
+  -webkit-mask-image: linear-gradient(transparent, #000 16px);
+  mask-image: linear-gradient(transparent, #000 16px);
+}

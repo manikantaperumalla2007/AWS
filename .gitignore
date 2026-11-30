@@ -18,3 +18,15 @@ coverage/
 
 # Bridge build output (scripts/deploy-bridge.sh)
 services/bridge/dist/
+
+# Showcase: recording tools and working files (rebuilt by the scripts in showcase/video)
+showcase/video/.venv/
+showcase/video/ffmpeg-path.txt
+showcase/video/voice/*.wav
+showcase/video/out/*
+!showcase/video/out/saathi-demo-v2.mp4
+!showcase/video/out/saathi-demo-v2.srt
+!showcase/video/out/saathi-demo-v2.vtt
+
+# The web app's shared defaults (API address and the shared access key) are committed on purpose.
+!web/.env

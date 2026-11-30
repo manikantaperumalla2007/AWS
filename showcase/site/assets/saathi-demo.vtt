@@ -1,0 +1,71 @@
+WEBVTT
+
+00:00:00.250 --> 00:00:04.387
+In India, getting anything done on
+a government website means forms,
+
+00:00:04.427 --> 00:00:07.561
+captchas, OTPs and English-only pages.
+
+00:00:07.799 --> 00:00:10.650
+Millions give up, or pay an agent.
+
+00:00:11.200 --> 00:00:12.116
+Meet Saathi:
+
+00:00:12.156 --> 00:00:14.389
+a government counter in your pocket.
+
+00:00:14.616 --> 00:00:17.720
+Just write what you
+need, in your own words.
+
+00:00:19.878 --> 00:00:23.908
+You get a token, and Saathi goes
+to the official website for you.
+
+00:00:24.146 --> 00:00:28.378
+It opens the site, fills the
+form, and shows you every step.
+
+00:00:29.986 --> 00:00:34.377
+It only asks you when the website
+truly needs you, like an OTP.
+
+00:00:34.604 --> 00:00:38.676
+That code goes straight to the
+site, and is hidden right after.
+
+00:00:38.977 --> 00:00:40.830
+Then you get a stamped receipt:
+
+00:00:40.870 --> 00:00:45.327
+what it found, screenshots as proof,
+and the official link to pay.
+
+00:00:45.576 --> 00:00:47.607
+Saathi never pays for you.
+
+00:00:48.157 --> 00:00:49.349
+Behind the counter,
+
+00:00:49.389 --> 00:00:53.221
+an AI planner reads your request
+and picks the right site.
+
+00:00:53.440 --> 00:00:55.697
+A browsing agent does the clicking.
+
+00:00:55.927 --> 00:00:59.481
+It all runs serverless
+on AWS, with Lambda,
+
+00:00:59.521 --> 00:01:03.157
+queues and DynamoDB keeping
+every job on record.
+
+00:01:03.714 --> 00:01:04.557
+Saathi.
+
+00:01:04.785 --> 00:01:07.204
+Government websites, handled.

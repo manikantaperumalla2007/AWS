@@ -1,0 +1,17 @@
+{
+  "name": "saathi-showcase-video",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Recording tools for the Saathi showcase video (Playwright + ffmpeg + edge-tts).",
+  "type": "module",
+  "scripts": {
+    "check": "node check-browser.mjs",
+    "voice": ".venv\\Scripts\\python.exe make-voice.py",
+    "record": "node record.mjs",
+    "build": "node build.mjs",
+    "demo": "node record.mjs && node build.mjs --clean"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}

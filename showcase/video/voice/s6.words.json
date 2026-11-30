@@ -1,0 +1,182 @@
+[
+  {
+    "word": "Behind",
+    "start": 0.0,
+    "end": 0.391
+  },
+  {
+    "word": "the",
+    "start": 0.403,
+    "end": 0.475
+  },
+  {
+    "word": "counter",
+    "start": 0.487,
+    "end": 1.076
+  },
+  {
+    "word": "an",
+    "start": 1.232,
+    "end": 1.485
+  },
+  {
+    "word": "AI",
+    "start": 1.497,
+    "end": 1.845
+  },
+  {
+    "word": "planner",
+    "start": 1.857,
+    "end": 2.326
+  },
+  {
+    "word": "reads",
+    "start": 2.338,
+    "end": 2.638
+  },
+  {
+    "word": "your",
+    "start": 2.65,
+    "end": 2.819
+  },
+  {
+    "word": "request",
+    "start": 2.831,
+    "end": 3.359
+  },
+  {
+    "word": "and",
+    "start": 3.372,
+    "end": 3.6
+  },
+  {
+    "word": "picks",
+    "start": 3.612,
+    "end": 3.888
+  },
+  {
+    "word": "the",
+    "start": 3.9,
+    "end": 3.985
+  },
+  {
+    "word": "right",
+    "start": 3.997,
+    "end": 4.345
+  },
+  {
+    "word": "site",
+    "start": 4.357,
+    "end": 4.814
+  },
+  {
+    "word": "A",
+    "start": 5.283,
+    "end": 5.44
+  },
+  {
+    "word": "browsing",
+    "start": 5.452,
+    "end": 5.992
+  },
+  {
+    "word": "agent",
+    "start": 6.004,
+    "end": 6.365
+  },
+  {
+    "word": "does",
+    "start": 6.377,
+    "end": 6.641
+  },
+  {
+    "word": "the",
+    "start": 6.653,
+    "end": 6.762
+  },
+  {
+    "word": "clicking",
+    "start": 6.774,
+    "end": 7.29
+  },
+  {
+    "word": "It",
+    "start": 7.77,
+    "end": 7.986
+  },
+  {
+    "word": "all",
+    "start": 7.998,
+    "end": 8.239
+  },
+  {
+    "word": "runs",
+    "start": 8.251,
+    "end": 8.575
+  },
+  {
+    "word": "serverless",
+    "start": 8.587,
+    "end": 9.224
+  },
+  {
+    "word": "on",
+    "start": 9.236,
+    "end": 9.501
+  },
+  {
+    "word": "AWS",
+    "start": 9.513,
+    "end": 10.246
+  },
+  {
+    "word": "with",
+    "start": 10.39,
+    "end": 10.582
+  },
+  {
+    "word": "Lambda",
+    "start": 10.594,
+    "end": 11.147
+  },
+  {
+    "word": "queues",
+    "start": 11.364,
+    "end": 11.724
+  },
+  {
+    "word": "and",
+    "start": 11.736,
+    "end": 11.904
+  },
+  {
+    "word": "DynamoDB",
+    "start": 11.916,
+    "end": 12.674
+  },
+  {
+    "word": "keeping",
+    "start": 12.686,
+    "end": 13.166
+  },
+  {
+    "word": "every",
+    "start": 13.178,
+    "end": 13.551
+  },
+  {
+    "word": "job",
+    "start": 13.563,
+    "end": 13.9
+  },
+  {
+    "word": "on",
+    "start": 13.912,
+    "end": 14.08
+  },
+  {
+    "word": "record",
+    "start": 14.092,
+    "end": 14.573
+  }
+]

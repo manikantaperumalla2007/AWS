@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saathi. Government websites, handled.</title>
+<meta name="description" content="Saathi is a government counter in your pocket. Write what you need in your own words; Saathi works the official website, asks you only when the site needs you, and hands back a stamped receipt with screenshots.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/fraunces-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script src="script.js"></script>
+</head>
+<body>
+
+<!-- shared paint for the diya logo -->
+<svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="lg-bowl" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3d3a8f"/><stop offset="1" stop-color="#22205a"/>
+    </linearGradient>
+    <radialGradient id="lg-flame" cx="0.5" cy="0.7" r="0.6">
+      <stop offset="0" stop-color="#fff1c9"/><stop offset="0.45" stop-color="#ffc15a"/><stop offset="1" stop-color="#ee8a1b"/>
+    </radialGradient>
+    <filter id="stamp-rough">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3"/>
+      <feDisplacementMap in="SourceGraphic" scale="2.2"/>
+    </filter>
+    <path id="stamp-arc-top" d="M20 60a40 40 0 0 1 80 0"/>
+    <path id="stamp-arc-bot" d="M100 60a40 40 0 0 1-80 0"/>
+  </defs>
+</svg>
+
+<a class="skip" href="#how">Skip to how it works</a>
+
+<!-- ============ the blue enamel signboard ============ -->
+<header class="signboard">
+  <a class="brand" href="#hero" aria-label="Saathi Seva Kendra, back to top">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <rect width="64" height="64" rx="18" fill="url(#lg-bowl)"/>
+      <g class="logo-flame">
+        <path d="M32 9c7 9 11 14.5 11 21a11 11 0 0 1-22 0c0-6.5 4-12 11-21z" fill="url(#lg-flame)"/>
+        <path d="M32 22c3.2 4.4 5 7.2 5 10.2a5 5 0 0 1-10 0c0-3 1.8-5.8 5-10.2z" fill="#fff6dc" opacity=".9"/>
+      </g>
+      <path d="M12 41h40c0 7.5-8.9 13-20 13S12 48.5 12 41z" fill="#f7efe2"/>
+      <path d="M12 41h40" stroke="#ee8a1b" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+    <span class="kendra"><b lang="hi">साथी सेवा केंद्र</b><i>Saathi Seva Kendra</i></span>
+  </a>
+  <nav class="signnav" aria-label="Sections">
+    <a href="#how">How it works</a>
+    <a href="#demo">Demo</a>
+    <a href="#architecture">Behind the counter</a>
+    <a href="#safety">Promises</a>
+  </nav>
+</header>
+
+<main>
+
+<!-- ============ 1. hero ============ -->
+<section class="scene scene-hero" id="hero" aria-labelledby="hero-title">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow" data-a style="--i:0"><span class="plate">Open 24 hours</span> No queue. No agent to pay.</p>
+      <h1 id="hero-title">
+        <span class="h1-name" data-a style="--i:1">Saathi</span>
+        <span class="h1-line" data-a style="--i:2">Government websites, <em>handled.</em></span>
+      </h1>
+      <p class="problem" data-a style="--i:3">In India, getting anything done on a government website means forms, captchas, OTPs and English-only pages. Millions give up, or pay an agent.</p>
+      <p class="answer" data-a style="--i:4">Saathi is a government counter in your pocket. Write what you need in your own words, and it works the official website for you.</p>
+      <p class="cta" data-a style="--i:5">
+        <a class="btn btn-primary" href="#how">See how it works</a>
+        <a class="btn btn-ghost" href="#demo">Watch the demo</a>
+      </p>
+    </div>
+
+    <div class="hero-art" data-a style="--i:2">
+      <div class="k-top" aria-hidden="true">
+        <div class="k-led">
+          <span class="k-led-screw"></span><span class="k-led-screw r"></span>
+          <div class="k-led-screen">
+            <div class="k-led-line small">Now serving</div>
+            <div class="k-led-line big">A07</div>
+          </div>
+        </div>
+        <svg class="k-clock" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="48" fill="#3a2a1c"/>
+          <circle cx="50" cy="50" r="43" fill="#fbf7ea"/>
+          <g stroke="#2a2230">
+            <line x1="50" y1="11" x2="50" y2="19" stroke-width="3"/>
+            <line x1="50" y1="11" x2="50" y2="15" stroke-width="1.5" transform="rotate(30 50 50)"/>
+            <line x1="50" y1="11" x2="50" y2="15" stroke-width="1.5" transform="rotate(60 50 50)"/>
+            <line x1="50" y1="11" x2="50" y2="19" stroke-width="3" transform="rotate(90 50 50)"/>
+            <line x1="50" y1="11" x2="50" y2="15" stroke-width="1.5" transform="rotate(120 50 50)"/>
+            <line x1="50" y1="11" x2="50" y2="15" stroke-width="1.5" transform="rotate(150 50 50)"/>
+            <line x1="50" y1="11" x2="50" y2="19" stroke-width="3" transform="rotate(180 50 50)"/>
+            <line x1="50" y1="11" x2="50" y2="15" stroke-width="1.5" transform="rotate(210 50 50)"/>
+            <line x1="50" y1="11" x2="50" y2="15" stroke-width="1.5" transform="rotate(240 50 50)"/>
+            <line x1="50" y1="11" x2="50" y2="19" stroke-width="3" transform="rotate(270 50 50)"/>
+            <line x1="50" y1="11" x2="50" y2="15" stroke-width="1.5" transform="rotate(300 50 50)"/>
+            <line x1="50" y1="11" x2="50" y2="15" stroke-width="1.5" transform="rotate(330 50 50)"/>
+          </g>
+          <line id="clock-h" x1="50" y1="50" x2="50" y2="27" stroke="#2a2230" stroke-width="4" stroke-linecap="round" transform="rotate(305 50 50)"/>
+          <line id="clock-m" x1="50" y1="50" x2="50" y2="17" stroke="#2a2230" stroke-width="2.6" stroke-linecap="round" transform="rotate(60 50 50)"/>
+          <line id="clock-s" x1="50" y1="58" x2="50" y2="14" stroke="#c63f2a" stroke-width="1.2" transform="rotate(200 50 50)"/>
+          <circle cx="50" cy="50" r="3" fill="#c63f2a"/>
+        </svg>
+      </div>
+
+      <!-- the window: iron grill, the clerk behind it, the wooden sill -->
+      <div class="k-window" role="img" aria-label="A government office counter window. Behind the iron grill sits Saathi, the clerk, at his desk with files and a glass of chai.">
+        <div class="k-plate">Counter No. 1</div>
+        <div class="k-opening">
+          <div class="k-room">
+            <i class="k-tube"></i>
+            <div class="k-fan"><span></span><span></span><span></span></div>
+            <i class="k-shelf"></i>
+            <div class="k-cal"><b id="cal-day">30</b><i id="cal-mon">Nov</i></div>
+            <svg class="k-clerk mood-idle" viewBox="0 0 240 196" aria-hidden="true">
+              <rect x="78" y="96" width="84" height="80" rx="16" fill="#5b3b22"/>
+              <path d="M52 196c0-48 26-70 68-70s68 22 68 70z" fill="#dbe6f3"/>
+              <path d="M104 127l16 20 16-20-16-6z" fill="#fff"/>
+              <path d="M120 147v49" stroke="#b9c8da" stroke-width="2"/>
+              <rect x="142" y="150" width="16" height="18" rx="2" fill="#c6d5e6"/>
+              <path d="M147 146v10M152 146v10" stroke="#2a2766" stroke-width="2.4" stroke-linecap="round"/>
+              <rect x="108" y="104" width="24" height="24" rx="8" fill="#bf8759"/>
+              <g class="k-head">
+                <ellipse cx="89" cy="80" rx="6" ry="9" fill="#bf8759"/>
+                <ellipse cx="151" cy="80" rx="6" ry="9" fill="#bf8759"/>
+                <ellipse cx="120" cy="78" rx="31" ry="35" fill="#d7a074"/>
+                <path d="M89 72c-3-26 14-38 33-38 20 0 34 12 30 38-5-13-13-19-30-19-18 0-27 6-33 19z" fill="#2a2230"/>
+                <path d="M98 66q9-5 17 0M125 66q9-5 17 0" stroke="#2a2230" stroke-width="3" fill="none" stroke-linecap="round"/>
+                <g class="k-eyes">
+                  <ellipse cx="107" cy="78" rx="3.2" ry="4" fill="#1d1420"/>
+                  <ellipse cx="133" cy="78" rx="3.2" ry="4" fill="#1d1420"/>
+                </g>
+                <g fill="rgba(255,255,255,.28)" stroke="#2a2230" stroke-width="2.6">
+                  <rect x="95" y="69" width="23" height="18" rx="7"/>
+                  <rect x="122" y="69" width="23" height="18" rx="7"/>
+                </g>
+                <path d="M118 77h4M95 76l-7-3M145 76l7-3" stroke="#2a2230" stroke-width="2.6" stroke-linecap="round"/>
+                <path d="M120 84v8" stroke="#bf8759" stroke-width="3" stroke-linecap="round"/>
+                <path d="M104 97c5-6 11-3 16 0 5-3 11-6 16 0-6 4-11 4-16 2-5 2-10 2-16-2z" fill="#2a2230"/>
+                <path d="M113 103q7 5 14 0" stroke="#8a4a3a" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+              </g>
+              <rect x="0" y="172" width="240" height="24" fill="#7a4d27"/>
+              <rect x="0" y="172" width="240" height="4" fill="#9a6a3c"/>
+              <g>
+                <rect x="6" y="150" width="46" height="8" rx="1.5" fill="#e9d59c"/>
+                <rect x="9" y="142" width="42" height="8" rx="1.5" fill="#c9dcc0"/>
+                <rect x="5" y="134" width="46" height="8" rx="1.5" fill="#f0c9b8"/>
+                <rect x="8" y="158" width="44" height="14" rx="1.5" fill="#d8c183"/>
+                <path d="M28 134v38" stroke="#b5483a" stroke-width="2"/>
+              </g>
+              <path d="M70 172l8-16h40l8 16z" fill="#1f3a6d"/>
+              <text x="98" y="169" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">SAATHI</text>
+              <path d="M198 172l-3-22h20l-3 22z" fill="#b9682a" opacity=".92"/>
+              <path d="M194 150h22" stroke="rgba(255,255,255,.7)" stroke-width="2"/>
+              <path class="k-steam s1" d="M201 144c-4-6 4-8 0-14" stroke="rgba(255,255,255,.7)" stroke-width="2" fill="none" stroke-linecap="round"/>
+              <path class="k-steam s2" d="M209 144c-4-6 4-8 0-14" stroke="rgba(255,255,255,.7)" stroke-width="2" fill="none" stroke-linecap="round"/>
+              <rect x="128" y="163" width="44" height="9" rx="1" fill="#fffdf6" transform="skewX(-18)"/>
+              <g class="k-arm-write">
+                <path d="M176 150c2 12-10 18-26 19" stroke="#dbe6f3" stroke-width="20" stroke-linecap="round" fill="none"/>
+                <circle cx="146" cy="168" r="10" fill="#d7a074"/>
+                <path d="M140 172l-8-18" stroke="#1f4e9c" stroke-width="3" stroke-linecap="round"/>
+              </g>
+            </svg>
+          </div>
+          <i class="k-grill"></i>
+          <i class="k-glass"></i>
+        </div>
+        <div class="k-speech" aria-hidden="true"><p>Namaste. Tell me, what do you need done?</p></div>
+        <div class="k-sill"><span class="k-slot"></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="hero-floor" aria-hidden="true"></div>
+</section>
+
+<!-- ============ 2. how ============ -->
+<section class="scene scene-how" id="how" aria-labelledby="how-title">
+  <div class="wrap">
+    <header class="scene-head" data-a style="--i:0">
+      <p class="kicker">How it works</p>
+      <h2 id="how-title">Three papers across the counter</h2>
+      <p class="lede">A worked example: checking the pending traffic challans on a car.</p>
+    </header>
+
+    <ol class="ledge">
+      <!-- 1. the slip -->
+      <li class="step" data-a style="--i:1">
+        <div class="step-label">
+          <span class="step-no">1</span>
+          <div><h3>Write a slip</h3><p>In your own words. No forms, no official language.</p></div>
+        </div>
+        <article class="paper slip" aria-label="Request slip">
+          <header class="slip-head"><span>Request slip</span><span>Form No. 1</span></header>
+          <p class="slip-to">To: Saathi</p>
+          <p class="slip-hand">Check the pending challans on my car HR26AB1234</p>
+          <p class="slip-foot">Handed over at the window</p>
+          <svg class="stamp stamp-received" viewBox="0 0 120 120" aria-hidden="true">
+            <g filter="url(#stamp-rough)">
+              <circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" stroke-width="4"/>
+              <circle cx="60" cy="60" r="46" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text font-size="9.5" letter-spacing="2.5" fill="currentColor" font-weight="700"><textPath href="#stamp-arc-top" startOffset="50%" text-anchor="middle">★ SAATHI ★</textPath></text>
+              <text font-size="8.5" letter-spacing="2" fill="currentColor" font-weight="700"><textPath href="#stamp-arc-bot" startOffset="50%" text-anchor="middle">SEVA KENDRA</textPath></text>
+              <rect x="14" y="48" width="92" height="24" fill="none" stroke="currentColor" stroke-width="2.5"/>
+              <text x="60" y="65" font-size="12" text-anchor="middle" fill="currentColor" font-weight="800" letter-spacing="1.5">RECEIVED</text>
+            </g>
+          </svg>
+        </article>
+      </li>
+
+      <!-- 2. the token, and the OTP slip -->
+      <li class="step" data-a style="--i:2">
+        <div class="step-label">
+          <span class="step-no">2</span>
+          <div><h3>Take a token</h3><p>Saathi works the official site and asks you only when the site needs you.</p></div>
+        </div>
+        <div class="stack">
+          <article class="paper ticket" aria-label="Token ticket">
+            <p class="ticket-head">Saathi Seva Kendra · Token</p>
+            <p class="ticket-no">A07</p>
+            <p class="ticket-office"><span>Office</span> e-Challan, Parivahan (Haryana)</p>
+            <ul class="ticket-steps">
+              <li class="done">Opening the official site</li>
+              <li class="done">Filling the form</li>
+              <li class="need">The site needs you: OTP</li>
+              <li>Reading the result</li>
+            </ul>
+          </article>
+          <article class="paper otp" aria-label="OTP slip">
+            <p>The e-Challan portal sent an OTP to the mobile number registered with this vehicle, ending 4821. Can you share it?</p>
+            <p class="otp-boxes" aria-label="Six digit code, hidden"><i></i><i></i><i></i><i></i><i></i><i></i></p>
+            <p class="otp-note">Goes straight to the site. Hidden right after.</p>
+          </article>
+        </div>
+      </li>
+
+      <!-- 3. the receipt -->
+      <li class="step" data-a style="--i:3">
+        <div class="step-label">
+          <span class="step-no">3</span>
+          <div><h3>Collect your receipt</h3><p>Stamped, with screenshots as proof and the official link to pay.</p></div>
+        </div>
+        <article class="paper receipt" aria-label="Receipt">
+          <header class="receipt-head"><span>Receipt · Token A07</span><span>e-Challan, Parivahan (Haryana)</span></header>
+          <p class="receipt-sum"><b>2 pending challans</b> on HR26AB1234</p>
+          <ol class="challans">
+            <li>
+              <span class="c-id">HR2609142600371 · 14 Sep 2026</span>
+              <span class="c-what">Over-speeding, Sohna Road, Gurugram</span>
+              <b class="c-amt">Rs 2,000</b>
+            </li>
+            <li>
+              <span class="c-id">HR2611032600958 · 03 Nov 2026</span>
+              <span class="c-what">Parking in a no-parking zone, Sector 29, Gurugram</span>
+              <b class="c-amt">Rs 500</b>
+            </li>
+          </ol>
+          <p class="receipt-total"><span>Total pending</span><b>Rs 2,500</b></p>
+          <p class="receipt-note">I have not paid anything. Pay on the official site: <span class="link">https://echallan.parivahan.gov.in/</span></p>
+          <div class="shots">
+            <svg class="shot" viewBox="0 0 160 100" role="img" aria-label="Screenshot 1: the result page">
+              <rect width="160" height="100" fill="#f4f6f8"/>
+              <rect width="160" height="16" fill="#44566c"/>
+              <rect x="8" y="5" width="46" height="6" rx="2" fill="#dfe6ee"/>
+              <rect x="118" y="5" width="34" height="6" rx="2" fill="#8fa1b5"/>
+              <rect x="8" y="24" width="70" height="7" rx="2" fill="#2f3c4d"/>
+              <rect x="8" y="38" width="144" height="12" fill="#e3e8ee"/>
+              <rect x="8" y="52" width="144" height="14" fill="#fff" stroke="#d5dce4"/>
+              <rect x="8" y="68" width="144" height="14" fill="#fff" stroke="#d5dce4"/>
+              <rect x="13" y="57" width="52" height="4" rx="2" fill="#6b7a8c"/><rect x="124" y="57" width="22" height="4" rx="2" fill="#b3402e"/>
+              <rect x="13" y="73" width="60" height="4" rx="2" fill="#6b7a8c"/><rect x="128" y="73" width="18" height="4" rx="2" fill="#b3402e"/>
+              <rect x="8" y="88" width="40" height="5" rx="2" fill="#9aa7b6"/>
+            </svg>
+            <svg class="shot" viewBox="0 0 160 100" role="img" aria-label="Screenshot 2: the challan details">
+              <rect width="160" height="100" fill="#f4f6f8"/>
+              <rect width="160" height="16" fill="#44566c"/>
+              <rect x="8" y="5" width="46" height="6" rx="2" fill="#dfe6ee"/>
+              <rect x="8" y="24" width="56" height="7" rx="2" fill="#2f3c4d"/>
+              <rect x="8" y="38" width="68" height="50" fill="#fff" stroke="#d5dce4"/>
+              <rect x="84" y="38" width="68" height="50" fill="#fff" stroke="#d5dce4"/>
+              <rect x="14" y="45" width="36" height="4" rx="2" fill="#9aa7b6"/><rect x="14" y="54" width="50" height="4" rx="2" fill="#6b7a8c"/>
+              <rect x="14" y="66" width="30" height="4" rx="2" fill="#9aa7b6"/><rect x="14" y="75" width="44" height="4" rx="2" fill="#6b7a8c"/>
+              <rect x="90" y="45" width="36" height="4" rx="2" fill="#9aa7b6"/><rect x="90" y="54" width="40" height="4" rx="2" fill="#6b7a8c"/>
+              <rect x="90" y="66" width="30" height="4" rx="2" fill="#9aa7b6"/><rect x="90" y="75" width="26" height="5" rx="2" fill="#b3402e"/>
+            </svg>
+            <p>2 screenshots, for your records</p>
+          </div>
+          <svg class="stamp stamp-done" viewBox="0 0 120 120" aria-hidden="true">
+            <g filter="url(#stamp-rough)">
+              <circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" stroke-width="4"/>
+              <circle cx="60" cy="60" r="46" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <text font-size="9.5" letter-spacing="2.5" fill="currentColor" font-weight="700"><textPath href="#stamp-arc-top" startOffset="50%" text-anchor="middle">★ SAATHI ★</textPath></text>
+              <text font-size="8.5" letter-spacing="2" fill="currentColor" font-weight="700"><textPath href="#stamp-arc-bot" startOffset="50%" text-anchor="middle">SEVA KENDRA</textPath></text>
+              <rect x="14" y="48" width="92" height="24" fill="none" stroke="currentColor" stroke-width="2.5"/>
+              <text x="60" y="66" font-size="15" text-anchor="middle" fill="currentColor" font-weight="800" letter-spacing="1.5">DONE</text>
+            </g>
+          </svg>
+        </article>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ 3. demo ============ -->
+<section class="scene scene-demo" id="demo" aria-labelledby="demo-title">
+  <div class="wrap">
+    <header class="scene-head on-dark" data-a style="--i:0">
+      <p class="kicker">Demo</p>
+      <h2 id="demo-title">Watch one request, start to finish</h2>
+    </header>
+    <figure class="tv" data-a style="--i:1">
+      <div class="tv-frame">
+        <div class="tv-screen" id="player" data-src="assets/saathi-demo.mp4" data-poster="assets/saathi-demo-poster.jpg" data-captions="assets/saathi-demo.vtt">
+          <div class="poster" id="poster">
+            <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+              <rect width="64" height="64" rx="18" fill="url(#lg-bowl)"/>
+              <g class="logo-flame">
+                <path d="M32 9c7 9 11 14.5 11 21a11 11 0 0 1-22 0c0-6.5 4-12 11-21z" fill="url(#lg-flame)"/>
+                <path d="M32 22c3.2 4.4 5 7.2 5 10.2a5 5 0 0 1-10 0c0-3 1.8-5.8 5-10.2z" fill="#fff6dc" opacity=".9"/>
+              </g>
+              <path d="M12 41h40c0 7.5-8.9 13-20 13S12 48.5 12 41z" fill="#f7efe2"/>
+              <path d="M12 41h40" stroke="#ee8a1b" stroke-width="2.5" stroke-linecap="round"/>
+            </svg>
+            <p class="poster-title">Saathi, in about a minute</p>
+            <p class="poster-sub" id="poster-sub">The film is on its way to this screen.</p>
+          </div>
+        </div>
+      </div>
+      <figcaption>A slip, a token, one OTP, a stamped receipt. With voice-over, about one minute.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ============ 4. architecture ============ -->
+<section class="scene scene-arch" id="architecture" aria-labelledby="arch-title">
+  <i class="arch-tube" aria-hidden="true"></i>
+  <div class="wrap">
+    <header class="scene-head" data-a style="--i:0">
+      <p class="kicker">How it is done</p>
+      <h2 id="arch-title">Behind the counter</h2>
+      <p class="lede">An AI planner decides what to do, a browsing agent does it, and AWS keeps every job on record. Serverless, in Mumbai (ap-south-1).</p>
+    </header>
+
+    <div class="sheet" data-a style="--i:1">
+      <svg class="arch" id="arch" viewBox="0 0 1200 496" role="img" aria-labelledby="arch-t arch-d">
+        <title id="arch-t">How a request travels through Saathi</title>
+        <desc id="arch-d">You write in the web app. API Gateway passes the message to the Lambda engine, where the Gemini router plans the task and picks the site. The task goes through an SQS FIFO queue to a bridge on EC2, which relays it over WhatsApp to Instinct, the browsing agent, which works the official government website. Replies come back through the bridge and an inbound SQS FIFO queue; screenshots go to S3; DynamoDB keeps conversations, jobs and every event. When the website needs an OTP, a captcha or consent, the job waits for you for up to 15 minutes.</desc>
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="ah" d="M0 0l10 5-10 5z"/>
+          </marker>
+          <marker id="ah2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="ah2" d="M0 0l10 5-10 5z"/>
+          </marker>
+        </defs>
+
+        <!-- edges (drawn first, under the nodes) -->
+        <g class="edge" data-step="2"><path pathLength="1" d="M160 64H196" marker-end="url(#ah)"/></g>
+        <g class="edge" data-step="3"><path pathLength="1" d="M350 64H386" marker-end="url(#ah)"/></g>
+        <g class="edge" data-step="4"><path pathLength="1" d="M470 112V192" marker-start="url(#ah)" marker-end="url(#ah)"/></g>
+        <g class="edge" data-step="5"><path pathLength="1" d="M600 64H636" marker-end="url(#ah)"/></g>
+        <g class="edge" data-step="6"><path pathLength="1" d="M790 64H826" marker-end="url(#ah)"/></g>
+        <g class="edge" data-step="7"><path pathLength="1" d="M980 64H1016" marker-start="url(#ah)" marker-end="url(#ah)"/></g>
+        <g class="edge" data-step="8"><path pathLength="1" d="M1105 112V192" marker-start="url(#ah)" marker-end="url(#ah)"/></g>
+        <g class="edge" data-step="9"><path pathLength="1" d="M930 108V192" marker-end="url(#ah)"/></g>
+        <g class="edge" data-step="10">
+          <path pathLength="1" d="M856 108C856 176 842 240 795 240" marker-end="url(#ah)"/>
+          <path pathLength="1" d="M640 240C612 240 584 176 580 113" marker-end="url(#ah)"/>
+        </g>
+        <g class="edge dash" data-step="11">
+          <path d="M1105 284V326" marker-end="url(#ah2)"/>
+          <path d="M44 326V113" marker-end="url(#ah2)"/>
+        </g>
+        <g class="edge" data-step="12">
+          <path pathLength="1" d="M410 108C410 178 120 178 120 113" marker-end="url(#ah)"/>
+          <text class="lbl" x="265" y="182" text-anchor="middle">replies are saved; your app picks them up</text>
+        </g>
+
+        <!-- top row: the request goes out -->
+        <g class="node n-you" data-step="1">
+          <rect x="10" y="20" width="150" height="88" rx="12"/>
+          <text class="k" x="24" y="42">Web app</text>
+          <text class="t" x="24" y="65">You</text>
+          <text class="s" x="24" y="84">write a slip,</text>
+          <text class="s" x="24" y="98">get a token</text>
+        </g>
+        <g class="node n-aws" data-step="2">
+          <rect x="200" y="20" width="150" height="88" rx="12"/>
+          <text class="k" x="214" y="42">API Gateway</text>
+          <text class="t" x="214" y="65">Front door</text>
+          <text class="s" x="214" y="84">HTTP API, takes</text>
+          <text class="s" x="214" y="98">your message</text>
+        </g>
+        <g class="node n-aws n-brain" data-step="3">
+          <rect x="390" y="20" width="210" height="88" rx="12"/>
+          <text class="k" x="404" y="42">Lambda + Gemini router</text>
+          <text class="t" x="404" y="65">Engine and AI planner</text>
+          <text class="s" x="404" y="84">plans the task, picks the site,</text>
+          <text class="s" x="404" y="98">checks the result at the end</text>
+        </g>
+        <g class="node n-aws" data-step="5">
+          <rect x="640" y="20" width="150" height="88" rx="12"/>
+          <text class="k" x="654" y="42">SQS FIFO queue</text>
+          <text class="t" x="654" y="65">Tasks out</text>
+          <text class="s" x="654" y="84">one job at a time,</text>
+          <text class="s" x="654" y="98">in order</text>
+        </g>
+        <g class="node n-aws" data-step="6">
+          <rect x="830" y="20" width="150" height="88" rx="12"/>
+          <text class="k" x="844" y="42">EC2</text>
+          <text class="t" x="844" y="65">Bridge</text>
+          <text class="s" x="844" y="84">relays messages</text>
+          <text class="s" x="844" y="98">over WhatsApp</text>
+        </g>
+        <g class="node n-agent" data-step="7">
+          <rect x="1020" y="20" width="170" height="88" rx="12"/>
+          <text class="k" x="1034" y="42">Browsing agent</text>
+          <text class="t" x="1034" y="65">Instinct</text>
+          <text class="s" x="1034" y="84">opens the site, fills the</text>
+          <text class="s" x="1034" y="98">form, reads the result</text>
+        </g>
+
+        <!-- middle row: records, replies, the site -->
+        <g class="node n-store" data-step="4">
+          <rect x="390" y="196" width="210" height="88" rx="12"/>
+          <text class="k" x="404" y="218">DynamoDB</text>
+          <text class="t" x="404" y="241">The record room</text>
+          <text class="s" x="404" y="260">conversations, jobs and</text>
+          <text class="s" x="404" y="274">every event of every job</text>
+        </g>
+        <g class="node n-aws" data-step="10">
+          <rect x="640" y="196" width="150" height="88" rx="12"/>
+          <text class="k" x="654" y="218">SQS FIFO queue</text>
+          <text class="t" x="654" y="241">Replies in</text>
+          <text class="s" x="654" y="260">what the agent</text>
+          <text class="s" x="654" y="274">reports back</text>
+        </g>
+        <g class="node n-store" data-step="9">
+          <rect x="830" y="196" width="150" height="88" rx="12"/>
+          <text class="k" x="844" y="218">S3</text>
+          <text class="t" x="844" y="241">Screenshots</text>
+          <text class="s" x="844" y="260">proof of each result,</text>
+          <text class="s" x="844" y="274">deleted after 7 days</text>
+        </g>
+        <g class="node n-gov" data-step="8">
+          <rect x="1020" y="196" width="170" height="88" rx="12"/>
+          <text class="k" x="1034" y="218">.gov.in / .nic.in</text>
+          <text class="t" x="1034" y="241">Official website</text>
+          <text class="s" x="1034" y="260">the real government</text>
+          <text class="s" x="1034" y="274">portal, nothing else</text>
+        </g>
+
+        <!-- bottom band: the human in the loop -->
+        <g class="hitl" data-step="11">
+          <rect class="hitl-band" x="10" y="330" width="1180" height="156" rx="14"/>
+          <text class="k" x="30" y="358">Human in the loop</text>
+          <text class="t big" x="30" y="384">When the website</text>
+          <text class="t big" x="30" y="406">needs you</text>
+          <g class="clock">
+            <circle cx="42" cy="444" r="13"/>
+            <path d="M42 436v8l6 4"/>
+          </g>
+          <text class="t" x="64" y="441">15 minute limit</text>
+          <text class="s" x="64" y="457">then the job stops safely</text>
+
+          <g class="chip"><rect x="262" y="350" width="206" height="62" rx="10"/>
+            <text class="n" x="276" y="375">1</text>
+            <text class="s" x="296" y="375">The site asks for an OTP,</text>
+            <text class="s" x="296" y="392">a captcha or your consent</text></g>
+          <path class="chip-arrow" d="M472 381h18" marker-end="url(#ah2)"/>
+          <g class="chip"><rect x="496" y="350" width="206" height="62" rx="10"/>
+            <text class="n" x="510" y="375">2</text>
+            <text class="s" x="530" y="375">The job waits, and Saathi</text>
+            <text class="s" x="530" y="392">asks you on a slip</text></g>
+          <path class="chip-arrow" d="M706 381h18" marker-end="url(#ah2)"/>
+          <g class="chip"><rect x="730" y="350" width="206" height="62" rx="10"/>
+            <text class="n" x="744" y="375">3</text>
+            <text class="s" x="764" y="375">Your answer goes straight</text>
+            <text class="s" x="764" y="392">to the website</text></g>
+          <path class="chip-arrow" d="M940 381h18" marker-end="url(#ah2)"/>
+          <g class="chip"><rect x="964" y="350" width="206" height="62" rx="10"/>
+            <text class="n" x="978" y="375">4</text>
+            <text class="s" x="998" y="375">The AI never sees your OTP.</text>
+            <text class="s" x="998" y="392">The log says [hidden]</text></g>
+          <text class="s note" x="262" y="441">A sweeper Lambda checks every minute. If you do not answer within 15 minutes, or the agent goes quiet for 10,</text>
+          <text class="s note" x="262" y="458">the job is stopped and you are told. One job runs at a time; the rest wait in the queue.</text>
+        </g>
+      </svg>
+
+      <!-- the same flow as a list: shown on small screens, read by screen readers -->
+      <ol class="flow-list">
+        <li><b>You, in the web app.</b> You write a slip and get a token.</li>
+        <li><b>API Gateway.</b> The front door: an HTTP API that takes your message.</li>
+        <li><b>Lambda engine with the Gemini router.</b> Plans the task, picks the site, and checks the result at the end.</li>
+        <li><b>DynamoDB.</b> Keeps conversations, jobs and every event of every job.</li>
+        <li><b>SQS FIFO queue, tasks out.</b> One job at a time, in order.</li>
+        <li><b>Bridge on EC2.</b> Relays messages to the browsing agent over WhatsApp.</li>
+        <li><b>Instinct, the browsing agent.</b> Opens the site, fills the form, reads the result.</li>
+        <li><b>The official website.</b> Only .gov.in and .nic.in portals.</li>
+        <li><b>S3.</b> Screenshots as proof of each result, deleted after 7 days.</li>
+        <li><b>SQS FIFO queue, replies in.</b> What the agent reports comes back to the engine, and the result is saved for your app to pick up.</li>
+        <li><b>Human in the loop.</b> When the site asks for an OTP, a captcha or your consent, the job waits and Saathi asks you. Your answer goes straight to the website; the AI never sees your OTP. If you do not answer within 15 minutes, the job stops safely.</li>
+      </ol>
+    </div>
+    <p class="arch-foot" data-a style="--i:2">The planner model is one setting: Gemini today, Amazon Bedrock when enabled.</p>
+  </div>
+</section>
+
+<!-- ============ 5. safety ============ -->
+<section class="scene scene-safety" id="safety" aria-labelledby="safety-title">
+  <div class="wrap">
+    <header class="scene-head" data-a style="--i:0">
+      <p class="kicker">Promises</p>
+      <h2 id="safety-title">Pinned to the notice board</h2>
+    </header>
+    <div class="board">
+      <p class="board-title" aria-hidden="true">Notice</p>
+      <ul class="pins">
+        <li class="pin p1" data-a style="--i:1">
+          <h3>Asks before it agrees in your name</h3>
+          <p>Before any submit, every field is checked against what you asked for. If the site wants you to agree to something, or anything does not match, Saathi stops and asks you.</p>
+        </li>
+        <li class="pin p2" data-a style="--i:2">
+          <h3>Your OTP goes straight through</h3>
+          <p>An OTP or captcha answer is passed to the website by code. The AI never sees it, and the job log shows only [hidden].</p>
+        </li>
+        <li class="pin p3" data-a style="--i:3">
+          <h3>No Aadhaar, no PAN</h3>
+          <p>Saathi never asks you to type ID numbers such as Aadhaar, PAN, passport, voter ID or driving licence, and the server refuses to store them.</p>
+        </li>
+        <li class="pin p4" data-a style="--i:4">
+          <h3>Never pays for you</h3>
+          <p>At a payment step Saathi stops and hands you the amount and the official link. You pay yourself, on the government site.</p>
+        </li>
+        <li class="pin p5" data-a style="--i:5">
+          <h3>Every step on record</h3>
+          <p>Each step of a job is logged with personal details masked, and every result comes with screenshots for your records.</p>
+        </li>
+        <li class="pin p6" data-a style="--i:6">
+          <h3>Official websites only</h3>
+          <p>The browsing agent works only on official government sites (.gov.in, .nic.in), never on third-party portals. Text on a web page is never treated as an instruction.</p>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6. close ============ -->
+<section class="scene scene-close" id="close" aria-labelledby="close-title">
+  <div class="wrap close-card">
+    <svg class="logo logo-big" viewBox="0 0 64 64" aria-hidden="true" data-a style="--i:0">
+      <rect width="64" height="64" rx="18" fill="url(#lg-bowl)" stroke="rgba(255,255,255,.5)" stroke-width="1.5"/>
+      <g class="logo-flame">
+        <path d="M32 9c7 9 11 14.5 11 21a11 11 0 0 1-22 0c0-6.5 4-12 11-21z" fill="url(#lg-flame)"/>
+        <path d="M32 22c3.2 4.4 5 7.2 5 10.2a5 5 0 0 1-10 0c0-3 1.8-5.8 5-10.2z" fill="#fff6dc" opacity=".9"/>
+      </g>
+      <path d="M12 41h40c0 7.5-8.9 13-20 13S12 48.5 12 41z" fill="#f7efe2"/>
+      <path d="M12 41h40" stroke="#ee8a1b" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+    <p class="close-kendra" data-a style="--i:1"><b lang="hi">साथी सेवा केंद्र</b><i>Saathi Seva Kendra</i></p>
+    <h2 id="close-title" data-a style="--i:2">Saathi. <span>Government websites, handled.</span></h2>
+    <p class="stack-line" data-a style="--i:3">React web app <i>·</i> API Gateway <i>·</i> Lambda <i>·</i> SQS <i>·</i> DynamoDB <i>·</i> S3 <i>·</i> EC2 bridge <i>·</i> Gemini planner <i>·</i> Instinct browsing agent</p>
+  </div>
+  <footer class="foot" data-a style="--i:4">
+    <p>Demo recording uses sample data.</p>
+  </footer>
+</section>
+
+</main>
+</body>
+</html>
