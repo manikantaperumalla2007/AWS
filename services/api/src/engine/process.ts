@@ -45,7 +45,7 @@ export async function handleUserMessage(deps: EngineDeps, event: ProcessEvent): 
       return;
     }
     language = conversation.language;
-    await route(deps, conversation, user, message, true);
+    await route(deps, conversation, user, message, true, event.guestIp);
   } catch (err) {
     // Async Lambda invocations are retried on error, which would plan or forward twice: report and return.
     deps.log.error("process failed", { conversationId, messageSk, message: errorMessage(err) });
@@ -63,6 +63,7 @@ async function route(
   user: UserRecord,
   message: MessageRecord,
   mayRetry: boolean,
+  guestIp: string | undefined,
 ): Promise<void> {
   const activeJobId = conversation.activeJobId;
   if (activeJobId) {
@@ -76,6 +77,7 @@ async function route(
         deps,
         { ...conversation, activeJobId: null, contextStartSk: contextStartSk ?? conversation.contextStartSk },
         user,
+        guestIp,
       );
     }
     // A captcha whose picture hasn't been shown yet: nothing was asked, so this isn't the answer.
@@ -84,11 +86,11 @@ async function route(
       if (await handleReply(deps, job, message)) return;
       // The job stopped waiting between our read and write: look again, once.
       const fresh = mayRetry ? await deps.store.getConversation(conversation.conversationId) : null;
-      if (fresh) return route(deps, fresh, user, message, false);
+      if (fresh) return route(deps, fresh, user, message, false, guestIp);
     }
     return holding(deps, job, message);
   }
-  return planAndStart(deps, conversation, user);
+  return planAndStart(deps, conversation, user, guestIp);
 }
 
 /** The newest message before `sk` (undefined if there is none). */

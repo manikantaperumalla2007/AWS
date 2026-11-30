@@ -1,9 +1,15 @@
-// Client for the deployed GovAgent HTTP API (docs/API.md). Every call sends
-// the shared x-api-key. Nothing here logs request bodies or the key.
+// Client for the deployed GovAgent HTTP API (docs/API.md). With the owner's
+// key every call sends x-api-key; a guest (no key) sends no such header at all,
+// which is how the server tells the public version apart (docs/GUEST-MODE.md).
+// Nothing here logs request bodies or the key.
 
 import { ApiError, type Api, type JobEventsResponse, type JobResponse, type ListMessagesResponse, type Profile } from "./types";
 
-export const DEFAULT_API_URL = "https://exkm5xcvge.execute-api.ap-south-1.amazonaws.com";
+/** Request headers. An empty key is left out, never sent as an empty header. */
+export function requestHeaders(apiKey: string): Record<string, string> {
+  const key = apiKey.trim();
+  return key ? { "content-type": "application/json", "x-api-key": key } : { "content-type": "application/json" };
+}
 
 export class HttpApi implements Api {
   readonly mode = "live" as const;
@@ -21,7 +27,7 @@ export class HttpApi implements Api {
     try {
       res = await fetch(this.base + path, {
         method,
-        headers: { "content-type": "application/json", "x-api-key": this.apiKey },
+        headers: requestHeaders(this.apiKey),
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
@@ -41,7 +47,8 @@ export class HttpApi implements Api {
   /**
    * Asks for a job that cannot exist. The server checks the key before anything
    * else, so its own "job not found" answer means the address and the key both
-   * work. A 404 in any other shape comes from some other server at that address.
+   * work (a wrong key is a 401, never downgraded to guest). A 404 in any other
+   * shape comes from some other server at that address.
    */
   async ping(): Promise<void> {
     try {

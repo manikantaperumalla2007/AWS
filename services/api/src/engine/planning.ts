@@ -1,5 +1,6 @@
 // Router planning mode (Appendix A) for a conversation with no active job:
 // plan, fill missing details from the chat, create the job, start or queue it.
+// Guests (docs/GUEST-MODE.md) get lookup-only jobs, within the daily job quota.
 
 import {
   PLANNING_SYSTEM_PROMPT,
@@ -19,6 +20,7 @@ import {
   type PlanningOutput,
   type UserRecord,
 } from "@govagent/shared";
+import { UNKNOWN_IP, consumeGuestQuota } from "../lib/guest.js";
 import type { EngineDeps } from "../lib/ports.js";
 import { codeHistory, errorMessage, isoNow, makeCtx, type CodeHistory, type Ctx } from "./context.js";
 import { missingFields, needDetailsText, saveDetailsFromChat } from "./details.js";
@@ -39,7 +41,30 @@ function userLanguage(chat: ChatLine[]): Language {
   return detectLanguage(chat.filter((l) => l.role === "user").slice(-LANGUAGE_LINES).map((l) => l.text));
 }
 
-export async function planAndStart(deps: EngineDeps, conversation: ConversationRecord, user: UserRecord): Promise<void> {
+/** Flow steps a guest job may never take: they act on the owner's WhatsApp-linked accounts or someone's data. */
+const GUEST_FORBIDDEN_STEPS: ReadonlySet<string> = new Set(["LOGIN_PASSWORD", "LOGIN_OTP", "SUBMIT", "UPLOAD", "PAY_HANDOFF"]);
+const GUEST_TASK_TYPES: ReadonlySet<string> = new Set(["INFO", "STATUS_CHECK"]);
+
+/** A guest's plan is accepted only as a lookup: INFO / STATUS_CHECK with no login, submit, upload or payment. */
+export function isGuestLookup(plan: PlanningOutput): boolean {
+  return GUEST_TASK_TYPES.has(plan.task_type ?? "") && !plan.flow.some((s) => GUEST_FORBIDDEN_STEPS.has(s));
+}
+
+/**
+ * Public guest mode. Either record counts: a guest conversation always has a guest
+ * user, and an owner chatting in a guest's conversation (support) stays limited too.
+ */
+function isGuest(conversation: ConversationRecord, user: UserRecord): boolean {
+  return user.guest === true || conversation.guest === true;
+}
+
+/** `guestIp`: from the api Lambda for guest messages; counts the per-IP job quota. */
+export async function planAndStart(
+  deps: EngineDeps,
+  conversation: ConversationRecord,
+  user: UserRecord,
+  guestIp?: string,
+): Promise<void> {
   const { store } = deps;
   const { conversationId } = conversation;
   // Replies use the conversation's language so far, until the plan sets it from this request.
@@ -75,6 +100,13 @@ export async function planAndStart(deps: EngineDeps, conversation: ConversationR
     await sayToUser(deps, ctx, plan.message_to_user);
     return;
   }
+  const guest = isGuest(conversation, user);
+  if (guest && !isGuestLookup(plan)) {
+    // Checked before details are asked for or extracted: this task never runs here.
+    deps.log.info("guest plan refused", { conversationId, task_type: plan.task_type });
+    await sayToUser(deps, ctx, renderExtraTemplate("guest_lookup_only", plan.language));
+    return;
+  }
 
   let missing = missingFields(plan.fields_needed, user.profile);
   if (missing.length > 0) {
@@ -86,7 +118,14 @@ export async function planAndStart(deps: EngineDeps, conversation: ConversationR
     return;
   }
 
-  const job = await createJob(deps, conversation, user.userId, plan);
+  // Every guest job is a task on the owner's WhatsApp account: per-IP, then all-guests daily limit.
+  if (guest && !(await consumeGuestQuota(store, guestIp ?? UNKNOWN_IP, "jobs", isoNow(deps)))) {
+    deps.log.info("guest job limit reached", { conversationId });
+    await sayToUser(deps, ctx, renderExtraTemplate("guest_limit", plan.language));
+    return;
+  }
+
+  const job = await createJob(deps, conversation, user.userId, plan, guest);
   if (!(await store.claimConversation(conversationId, job.jobId, isoNow(deps)))) {
     // Another message started a job on this conversation first.
     await endJob(deps, job, "ABORTED", {
@@ -152,6 +191,7 @@ async function createJob(
   conversation: ConversationRecord,
   userId: string,
   plan: PlanningOutput,
+  guest: boolean,
 ): Promise<JobRecord> {
   const now = isoNow(deps);
   for (let i = 0; i < JOB_ID_TRIES; i++) {
@@ -159,6 +199,8 @@ async function createJob(
       jobId: newJobId(),
       conversationId: conversation.conversationId,
       userId,
+      // Only guest jobs carry the flag, so owner job records stay as they were.
+      ...(guest ? { guest: true } : {}),
       status: "QUEUED",
       plan: withoutIds(plan),
       pending: null,
