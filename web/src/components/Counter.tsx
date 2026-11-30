@@ -3,7 +3,7 @@
 // Saathi needs you; you come back to the window to collect a stamped receipt.
 
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Droplets, FileText, Mic, Search, Send, Square, TrafficCone, Zap } from "lucide-react";
+import { ArrowRight, Car, Droplets, FileText, Mic, Search, Send, Square, TrafficCone, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { chime, thud } from "../lib/alerts";
 import { firstName } from "../lib/fields";
@@ -30,6 +30,7 @@ function refOf(job: JobResponse): string | null {
 }
 
 const SERVICE_ICON: Record<string, ReactNode> = {
+  challan: <Car size={16} />,
   electricity: <Zap size={16} />,
   water: <Droplets size={16} />,
   civic: <TrafficCone size={16} />,

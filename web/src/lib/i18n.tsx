@@ -9,7 +9,7 @@ export type Lang = "en" | "hi" | "hinglish";
 export type Locale = "en" | "hi";
 
 interface Category {
-  id: "electricity" | "water" | "civic" | "papers" | "track";
+  id: "challan" | "electricity" | "water" | "civic" | "papers" | "track";
   label: string;
   items: string[];
 }
