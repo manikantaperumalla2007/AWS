@@ -72,6 +72,8 @@ export interface RequestOptions {
   base64?: boolean;
   /** Header value; null leaves the header out. Default: the right key. */
   apiKey?: string | null;
+  /** requestContext.http.sourceIp; null leaves it out. Default: 203.0.113.1. */
+  sourceIp?: string | null;
 }
 
 export function makeEvent(routeKey: string, opts: RequestOptions = {}): APIGatewayProxyEventV2 {
@@ -94,7 +96,13 @@ export function makeEvent(routeKey: string, opts: RequestOptions = {}): APIGatew
       apiId: "api",
       domainName: "api.example",
       domainPrefix: "api",
-      http: { method, path: rawPath, protocol: "HTTP/1.1", sourceIp: "203.0.113.1", userAgent: "vitest" },
+      http: {
+        method,
+        path: rawPath,
+        protocol: "HTTP/1.1",
+        ...(opts.sourceIp === null ? {} : { sourceIp: opts.sourceIp ?? "203.0.113.1" }),
+        userAgent: "vitest",
+      } as APIGatewayProxyEventV2["requestContext"]["http"],
       requestId: "req-1",
       routeKey,
       stage: "$default",

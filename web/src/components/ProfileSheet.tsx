@@ -6,15 +6,16 @@ import { motion } from "motion/react";
 import { Check } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { AccountFields, PlaceFields, VaultNote, buildProfile, validateProfile, type ExtraField } from "./ProfileFields";
+import { errorMessage } from "../lib/errors";
 import { CORE_FIELDS, fieldLabel } from "../lib/fields";
 import { useI18n } from "../lib/i18n";
 import { useSession } from "../lib/session";
-import { ApiError, type Profile } from "../lib/types";
+import type { Profile } from "../lib/types";
 import { Field, Sheet, Spinner, TextInput } from "./ui";
 
 export function ProfileSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, lang } = useI18n();
-  const { api, user, setProfile } = useSession();
+  const { api, access, user, setUser, setProfile } = useSession();
   const [p, setP] = useState<Profile>({});
   const [extras, setExtras] = useState<ExtraField[]>([]);
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
@@ -42,8 +43,23 @@ export function ProfileSheet({ open, onClose }: { open: boolean; onClose: () => 
   const err = (k: string) => (p[k] ? (errors[k] ?? null) : null);
 
   async function save() {
-    if (!api || !user || Object.keys(errors).length) return;
+    if (!api || Object.keys(errors).length) return;
     const next = buildProfile(p, extras);
+    if (!user) {
+      // A guest who has not handed over a slip yet has no record on the server: make it now.
+      if (!Object.keys(next).length) return setState("saved");
+      setState("saving");
+      setError(null);
+      try {
+        const { userId } = await api.createUser(next);
+        setUser({ userId, profile: next });
+        setState("saved");
+      } catch (e) {
+        setError(errorMessage(e, access, t));
+        setState("idle");
+      }
+      return;
+    }
     const patch: Record<string, string | null> = {};
     for (const [k, v] of Object.entries(next)) if (user.profile[k] !== v) patch[k] = v;
     for (const k of Object.keys(user.profile)) if (!(k in next)) patch[k] = null;
@@ -58,7 +74,7 @@ export function ProfileSheet({ open, onClose }: { open: boolean; onClose: () => 
       setProfile(next);
       setState("saved");
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t("error_generic"));
+      setError(errorMessage(e, access, t));
       setState("idle");
     }
   }

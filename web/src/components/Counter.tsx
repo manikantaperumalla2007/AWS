@@ -54,7 +54,10 @@ export function Counter({
   onOpenReceipts: () => void;
 }) {
   const { t, s, lang, ui } = useI18n();
-  const { api, user, chats, updateChat, prefs } = useSession();
+  const { api, access, user, chats, updateChat, prefs } = useSession();
+  // The public version only looks things up, so its sample slips are lookups too.
+  const guest = access === "guest";
+  const categories = guest ? s.guest_categories : s.categories;
   const [text, setText] = useState("");
   const [service, setService] = useState<string | null>(null);
   const [phase, setPhase] = useState<"idle" | "handing" | "printing">("idle");
@@ -163,7 +166,7 @@ export function Counter({
             ? t("clerk_working")
             : t("clerk_greet", { name: name ? `, ${name}` : "" });
 
-  const openService = s.categories.find((c) => c.id === service);
+  const openService = categories.find((c) => c.id === service);
   const tickets = [...groups.need, ...groups.progress, ...groups.done.slice(0, 6)];
 
   return (
@@ -198,7 +201,7 @@ export function Counter({
             <aside className="k-services">
               <h2>{t("services_title")}</h2>
               <ul>
-                {s.categories.map((c) => (
+                {categories.map((c) => (
                   <li key={c.id}>
                     <button className={service === c.id ? "on" : ""} aria-expanded={service === c.id} onClick={() => setService(service === c.id ? null : c.id)}>
                       {SERVICE_ICON[c.id]}
@@ -279,6 +282,7 @@ export function Counter({
               </span>
               <span className="slip-to">{t("slip_to")}</span>
             </div>
+            {guest && <p className="slip-guest">{t("guest_hint")}</p>}
             <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} placeholder={dictation.listening ? t("mic_listening") : t("slip_ph")} aria-label={t("slip_ph")} maxLength={4200} readOnly={busy} autoFocus />
             <div className="slip-foot">
               <span className={`slip-hint${error ? " is-error" : ""}`}>{error ?? t("slip_hint")}</span>

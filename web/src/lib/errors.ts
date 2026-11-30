@@ -32,3 +32,13 @@ export function postFailure(err: unknown): PostFailure {
   if (err.status === 401) return "unauthorized";
   return "failed";
 }
+
+/**
+ * The words for a failed form (sign-up, "My details", a details slip): the
+ * friendly ones above, else the server's own validation message, else generic.
+ */
+export function errorMessage(err: unknown, access: Access, t: (key: ProblemKey | "error_generic") => string): string {
+  const key = problemKey(err, access);
+  if (key) return t(key);
+  return err instanceof ApiError ? err.message : t("error_generic");
+}

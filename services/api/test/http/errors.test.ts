@@ -82,9 +82,9 @@ describe("api Lambda handler", () => {
     })) {
       vi.stubEnv(name, value);
     }
-    // No x-api-key: rejected before any AWS call is made.
-    const res = await handler(makeEvent("POST /users", { apiKey: null }));
-    expect(res.statusCode).toBe(401);
-    expect(JSON.parse(res.body ?? "")).toEqual({ error: "unauthorized" });
+    // A guest on a route that doesn't exist: answered by the built app before any AWS call.
+    const res = await handler(makeEvent("GET /nowhere", { apiKey: null }));
+    expect(res.statusCode).toBe(404);
+    expect(JSON.parse(res.body ?? "")).toEqual({ error: "not found" });
   });
 });

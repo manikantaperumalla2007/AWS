@@ -8,10 +8,11 @@ import { useMemo, useState } from "react";
 import { HeroScene } from "../components/art";
 import { StateSelect, validateProfile } from "../components/ProfileFields";
 import { Field, Spinner, TextInput } from "../components/ui";
+import { errorMessage } from "../lib/errors";
 import { cleanProfile } from "../lib/fields";
 import { useI18n, type Lang } from "../lib/i18n";
 import { useSession } from "../lib/session";
-import { ApiError, type Profile } from "../lib/types";
+import type { Profile } from "../lib/types";
 import { SplitLayout } from "./SplitLayout";
 
 export const LANGUAGES: { code: Lang; name: string; hello: string }[] = [
@@ -22,7 +23,7 @@ export const LANGUAGES: { code: Lang; name: string; hello: string }[] = [
 
 export function Onboarding() {
   const { t, s, ui } = useI18n();
-  const { api, setUser, setLang } = useSession();
+  const { api, access, setUser, setLang } = useSession();
   const [step, setStep] = useState<0 | 1>(0);
   const [p, setP] = useState<Profile>({});
   const [busy, setBusy] = useState(false);
@@ -38,7 +39,7 @@ export function Onboarding() {
       const { userId } = await api.createUser(profile);
       setUser({ userId, profile });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t("error_generic"));
+      setError(errorMessage(err, access, t));
       setBusy(false);
     }
   }

@@ -26,12 +26,14 @@ describe("headerValue", () => {
 });
 
 describe("x-api-key on every route", () => {
-  it.each(ROUTE_KEYS)("%s: missing key -> 401", async (routeKey) => {
-    const h = setup();
+  // Public guest mode (docs/GUEST-MODE.md): no key is a guest, never a 401.
+  it.each(ROUTE_KEYS)("%s: missing key -> served as a guest, without loading the key", async (routeKey) => {
+    const getApiKey = vi.fn(async () => API_KEY);
+    const h = setup({ getApiKey });
     const res = await h.call(routeKey, { apiKey: null, params: { userId: "x", id: "x", jobId: "J7K2Q9" } });
-    expect(res.status).toBe(401);
-    expect(res.body).toEqual({ error: "unauthorized" });
-    expect(res.headers["content-type"]).toBe("application/json");
+    expect(res.status).not.toBe(401);
+    expect(res.status).toBeLessThan(500);
+    expect(getApiKey).not.toHaveBeenCalled();
   });
 
   it.each(ROUTE_KEYS)("%s: wrong key -> 401", async (routeKey) => {
@@ -47,17 +49,18 @@ describe("x-api-key on every route", () => {
     expect(res.status).not.toBe(401);
   });
 
-  it("rejects an empty or blank header without loading the key", async () => {
+  it("treats an empty or blank header as a guest, without loading the key", async () => {
     const getApiKey = vi.fn(async () => API_KEY);
     const h = setup({ getApiKey });
-    expect((await h.call("POST /users", { apiKey: "" })).status).toBe(401);
-    expect((await h.call("POST /users", { apiKey: "   " })).status).toBe(401);
+    expect((await h.call("POST /users", { apiKey: "", body: { profile: {} } })).status).toBe(201);
+    expect((await h.call("POST /users", { apiKey: "   ", body: { profile: {} } })).status).toBe(201);
+    expect([...h.store.users.values()].map((u) => u.guest)).toEqual([true, true]);
     expect(getApiKey).not.toHaveBeenCalled();
   });
 
-  it("checks auth before routing, so unknown routes don't reveal themselves", async () => {
+  it("checks a wrong key before routing, so unknown routes don't reveal themselves", async () => {
     const h = setup();
-    expect((await h.call("DELETE /users/{userId}", { apiKey: null })).status).toBe(401);
+    expect((await h.call("DELETE /users/{userId}", { apiKey: "not-the-key" })).status).toBe(401);
     const res = await h.call("DELETE /users/{userId}");
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: "not found" });

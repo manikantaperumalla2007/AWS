@@ -8,11 +8,12 @@
 import { AnimatePresence, motion } from "motion/react";
 import { AlarmClock, ClipboardPaste, Lock, Mic, Send, Square, ThumbsDown, ThumbsUp, Timer } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { errorMessage } from "../lib/errors";
 import { FIELD_LABELS, fieldLabel, idFieldKind, looksLikeIdValue } from "../lib/fields";
 import { useI18n } from "../lib/i18n";
 import { useSession } from "../lib/session";
 import { useDictation } from "../lib/speech";
-import { ApiError, type Attachment } from "../lib/types";
+import type { Attachment } from "../lib/types";
 import { useNow } from "../lib/useNow";
 import { Field, Spinner, TextInput } from "./ui";
 
@@ -278,7 +279,7 @@ export function ConsentPanel({ text, onSend }: { text: string | null; onSend: (v
  */
 export function DetailsPanel({ labels, onSend }: { labels: string[]; onSend: (v: string) => void }) {
   const { t, lang } = useI18n();
-  const { api, user, setProfile } = useSession();
+  const { api, access, user, setProfile } = useSession();
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -311,7 +312,7 @@ export function DetailsPanel({ labels, onSend }: { labels: string[]; onSend: (v:
       setProfile({ ...user.profile, ...patch });
       onSend(t("nd_done", { fields: filled.map((f) => f.label).join(", ") }));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t("error_generic"));
+      setError(errorMessage(e, access, t));
       setBusy(false);
     }
   }
