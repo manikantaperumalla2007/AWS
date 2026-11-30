@@ -7,7 +7,7 @@ import type { Caller, RouteDeps } from "./app.js";
 import { HttpError } from "./io.js";
 
 /** Owners may use every record; guests only those created in guest mode. */
-export function mayUse(caller: Caller, record: { guest?: boolean } | null): boolean {
+export function mayUse<T extends { guest?: boolean }>(caller: Caller, record: T | null): record is T {
   return record !== null && (caller.kind === "owner" || record.guest === true);
 }
 

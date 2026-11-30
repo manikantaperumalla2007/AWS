@@ -10,6 +10,7 @@ import { ProfileSheet } from "../components/ProfileSheet";
 import { ReceiptsSheet } from "../components/ReceiptsSheet";
 import { SettingsSheet } from "../components/SettingsSheet";
 import { TopBar } from "../components/TopBar";
+import { problemKey } from "../lib/errors";
 import { shorten } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { useSession } from "../lib/session";
@@ -17,7 +18,7 @@ import { ApiError } from "../lib/types";
 
 export function Workspace() {
   const { t } = useI18n();
-  const { api, user, chats, activeChatId, addChat, selectChat, setUser } = useSession();
+  const { api, access, user, chats, activeChatId, addChat, selectChat, setUser } = useSession();
   const [profileOpen, setProfileOpen] = useState(false);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -35,35 +36,44 @@ export function Workspace() {
   /** A slip handed over at the window: open a new request; it is sent as the first message once opened. */
   const openFile = useCallback(
     async (text: string) => {
-      if (!api || !user || busy.current) return null;
+      if (!api || busy.current) return null;
+      if (!user && access !== "guest") return null;
       busy.current = true;
       setCreating(true);
       setError(null);
       try {
+        let me = user;
+        if (!me) {
+          // A guest is registered only now, with no details: lookups need none, and a
+          // visitor who only looks around leaves no record on the server.
+          const { userId } = await api.createUser({});
+          me = { userId, profile: {} };
+          setUser(me);
+        }
         let conversationId: string;
         try {
-          ({ conversationId } = await api.createConversation(user.userId));
+          ({ conversationId } = await api.createConversation(me.userId));
         } catch (err) {
           // "User not found": the server's records were reset, or this is a different server.
           // Register again with the details saved here, once, and carry on.
           if (!(err instanceof ApiError && err.status === 404)) throw err;
-          const { userId } = await api.createUser(user.profile);
-          setUser({ userId, profile: user.profile });
+          const { userId } = await api.createUser(me.profile);
+          setUser({ userId, profile: me.profile });
           ({ conversationId } = await api.createConversation(userId));
         }
         const now = new Date().toISOString();
         addChat({ conversationId, title: shorten(text, 64), createdAt: now, updatedAt: now, lastJobId: null, lastStatus: null, lastRole: "user" });
         setFirst({ id: conversationId, text });
         return conversationId;
-      } catch {
-        setError(t("error_generic"));
+      } catch (err) {
+        setError(t(problemKey(err, access) ?? "error_generic"));
         return null;
       } finally {
         busy.current = false;
         setCreating(false);
       }
     },
-    [api, user, addChat, setUser, t],
+    [api, access, user, addChat, setUser, t],
   );
 
   const active = chats.find((c) => c.conversationId === activeChatId) ?? null;

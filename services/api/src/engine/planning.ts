@@ -47,7 +47,7 @@ const GUEST_TASK_TYPES: ReadonlySet<string> = new Set(["INFO", "STATUS_CHECK"]);
 
 /** A guest's plan is accepted only as a lookup: INFO / STATUS_CHECK with no login, submit, upload or payment. */
 export function isGuestLookup(plan: PlanningOutput): boolean {
-  return GUEST_TASK_TYPES.has(plan.task_type ?? "") && !plan.flow.some((s) => GUEST_FORBIDDEN_STEPS.has(s));
+  return GUEST_TASK_TYPES.has(plan.task_type) && !plan.flow.some((s) => GUEST_FORBIDDEN_STEPS.has(s));
 }
 
 /**

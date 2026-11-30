@@ -162,7 +162,7 @@ export function ChatPane({
   onToggleBackstage: () => void;
 }) {
   const { t, s, lang } = useI18n();
-  const { updateChat, saveReceipt, prefs, setPrefs, user } = useSession();
+  const { updateChat, saveReceipt, prefs, setPrefs, user, access, connectPublic } = useSession();
   const view = useConversation(api, chat.conversationId, { savedNotStarted: t("saved_not_started") });
   const { local, jobs, latestJob } = view;
   const messages = useStaggered(view.messages, view.loaded);
@@ -454,7 +454,8 @@ export function ChatPane({
           }}
         />
       ),
-      say: { icon: <CircleExclamationPoint size={20} />, text: t("say_unsent"), turn: true },
+      // Too many messages is not "it didn't reach me": sending again right away won't help.
+      say: { icon: <CircleExclamationPoint size={20} />, text: m.reason === "rate_limited" ? t("rate_limited") : t("say_unsent"), turn: true },
       paperText: isBareCode(m.text) ? "" : m.text,
       mood: "idle",
       more: { label: t("unsent_drop"), onClick: () => (view.dismiss(m.tempId), setAnswered(null)) },
@@ -704,7 +705,12 @@ export function ChatPane({
           <AnimatePresence>
             {view.keyRejected && (
               <motion.div className="banner banner-warn" role="alert" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
-                <KeyRound size={15} /> {t("key_rejected")}
+                <KeyRound size={15} /> {access === "guest" ? t("guest_unavailable") : t("key_rejected")}
+                {access === "owner" && (
+                  <button type="button" className="btn btn-ghost btn-sm banner-action" onClick={connectPublic}>
+                    {t("use_public")}
+                  </button>
+                )}
               </motion.div>
             )}
             {view.offline && (

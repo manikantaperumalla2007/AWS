@@ -3,6 +3,7 @@
 // every 7 s when the chat is idle; pauses while the tab is hidden.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { postFailure } from "./errors";
 import { ApiError, isTerminal, type Api, type ApiMessage, type JobResponse } from "./types";
 
 export interface LocalMessage {
@@ -10,6 +11,8 @@ export interface LocalMessage {
   text: string;
   at: string;
   status: "sending" | "failed";
+  /** Why it failed, when there is something better to say than "send it again". */
+  reason?: "rate_limited";
 }
 
 export interface ConversationView {
@@ -198,14 +201,18 @@ export function useConversation(api: Api, conversationId: string, labels: { save
         tickRef.current();
         window.setTimeout(() => tickRef.current(), 900);
       } catch (err) {
-        if (err instanceof ApiError && err.status === 502) {
+        const why = postFailure(err);
+        if (why === "saved_not_started") {
           // Saved but not processed: it comes back through polling; don't resend.
           setLocal((l) => l.filter((m) => m.tempId !== tempId));
           setNotice(labels.savedNotStarted);
           tickRef.current();
           return;
         }
-        setLocal((l) => l.map((m) => (m.tempId === tempId ? { ...m, status: "failed" } : m)));
+        // A refused key shows the same banner as a refused poll.
+        if (why === "unauthorized") setKeyRejected(true);
+        const reason = why === "rate_limited" ? ("rate_limited" as const) : undefined;
+        setLocal((l) => l.map((m) => (m.tempId === tempId ? { ...m, status: "failed", reason } : m)));
       }
     },
     [api, conversationId, merge, labels.savedNotStarted],
@@ -225,7 +232,7 @@ export function useConversation(api: Api, conversationId: string, labels: { save
     (tempId: string) => {
       const m = local.find((x) => x.tempId === tempId);
       if (!m) return;
-      setLocal((l) => l.map((x) => (x.tempId === tempId ? { ...x, status: "sending" } : x)));
+      setLocal((l) => l.map((x) => (x.tempId === tempId ? { ...x, status: "sending", reason: undefined } : x)));
       void post(tempId, m.text);
     },
     [local, post],

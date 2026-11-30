@@ -1,7 +1,6 @@
 import { MotionConfig } from "motion/react";
 import { I18nProvider } from "./lib/i18n";
 import { SessionProvider, useSession } from "./lib/session";
-import { ConnectScreen } from "./screens/ConnectScreen";
 import { Onboarding } from "./screens/Onboarding";
 import { Workspace } from "./screens/Workspace";
 
@@ -25,8 +24,9 @@ function Localized() {
 }
 
 function Screens() {
-  const { connection, user } = useSession();
-  if (!connection) return <ConnectScreen />;
-  if (!user) return <Onboarding />;
+  const { access, user } = useSession();
+  // A guest (the public version) opens straight at the counter: no connect screen and no
+  // sign-up. Their user record is made when they hand over their first slip.
+  if (!user && access !== "guest") return <Onboarding />;
   return <Workspace />;
 }

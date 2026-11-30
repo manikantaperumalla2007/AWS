@@ -1,22 +1,18 @@
-// App-wide state: connection (live server or offline demo), the person using
-// this browser, their chats, and interface preferences. Ids and the profile
+// App-wide state: connection (owner, public guest or offline demo), the person
+// using this browser, their chats, and interface preferences. Ids and the profile
 // the person typed are kept in localStorage, because the API has no "list my
 // chats" or "read my profile" endpoints (by design: values never come back).
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { DEFAULT_API_URL, HttpApi } from "./api";
+import { HttpApi } from "./api";
+import { accessOf, DEFAULT_API_URL, demoConnection, guestConnection, pickConnection, storagePrefix, type Access, type Connection } from "./connection";
 import { DemoApi } from "./demo-api";
 import type { Lang } from "./i18n";
 import { load, removeByPrefix, save } from "./storage";
 import type { Api, JobStatus, Profile } from "./types";
 
 export type Theme = "light" | "dark" | "system";
-
-export interface Connection {
-  mode: "live" | "demo";
-  apiUrl: string;
-  apiKey: string;
-}
+export type { Access, Connection };
 
 export interface UserRecord {
   userId: string;
@@ -65,7 +61,9 @@ const DEFAULT_PREFS: Prefs = { textSize: "normal", sound: true, notify: false, n
 const TEXT_SCALE: Record<TextSize, string> = { normal: "1", large: "1.14", xl: "1.3" };
 
 interface SessionValue {
-  connection: Connection | null;
+  connection: Connection;
+  /** owner (key), guest (public, lookups only) or the offline demo. */
+  access: Access;
   api: Api | null;
   user: UserRecord | null;
   chats: ChatMeta[];
@@ -74,11 +72,12 @@ interface SessionValue {
   lang: Lang;
   theme: Theme;
   prefs: Prefs;
-  envConfigured: boolean;
-  connect(c: Connection): void;
-  /** Back to the connect screen; everything saved in this browser is kept. */
-  disconnect(): void;
-  /** Forget this browser's details, chats and receipts. */
+  /** Owner access with a key that was already checked (the key is saved in this browser only). */
+  connectOwner(apiKey: string): void;
+  /** The public version: the key is dropped from this browser. */
+  connectPublic(): void;
+  connectDemo(): void;
+  /** Forget this browser's details, chats and receipts (and a saved key). */
   signOut(): void;
   saveReceipt(r: ReceiptMeta): void;
   setPrefs(patch: Partial<Prefs>): void;
@@ -96,14 +95,10 @@ const Ctx = createContext<SessionValue | null>(null);
 const ENV_URL = (import.meta.env.VITE_GOVAGENT_API_URL as string | undefined)?.trim();
 const ENV_KEY = (import.meta.env.VITE_GOVAGENT_API_KEY as string | undefined)?.trim();
 
-function initialConnection(): Connection | null {
-  const saved = load<Connection | null>("saathi.connection", null);
-  // A key in web/.env.local is the default: the app opens straight into Live mode.
-  // It also replaces a key saved earlier in this browser, so a changed key needs no
-  // reconnecting. Only a deliberate choice of the offline demo is left alone.
-  const fromEnv: Connection | null = ENV_KEY ? { mode: "live", apiUrl: ENV_URL || DEFAULT_API_URL, apiKey: ENV_KEY } : null;
-  if (saved?.mode === "demo") return saved;
-  return fromEnv ?? saved;
+const ENV = { url: ENV_URL, key: ENV_KEY };
+
+function initialConnection(): Connection {
+  return pickConnection(load<unknown>("saathi.connection", null), ENV);
 }
 
 function initialLang(): Lang {
@@ -113,25 +108,24 @@ function initialLang(): Lang {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [connection, setConnection] = useState<Connection | null>(initialConnection);
-  const prefix = connection ? `saathi.${connection.mode}.` : "";
-  const [user, setUserState] = useState<UserRecord | null>(() => (connection ? load(`${prefix}user`, null) : null));
-  const [chats, setChats] = useState<ChatMeta[]>(() => (connection ? load(`${prefix}chats`, []) : []));
-  const [activeChatId, setActive] = useState<string | null>(() => (connection ? load(`${prefix}active`, null) : null));
+  const [connection, setConnection] = useState<Connection>(initialConnection);
+  const prefix = storagePrefix(connection);
+  const access = accessOf(connection);
+  const [user, setUserState] = useState<UserRecord | null>(() => load(`${prefix}user`, null));
+  const [chats, setChats] = useState<ChatMeta[]>(() => load(`${prefix}chats`, []));
+  const [activeChatId, setActive] = useState<string | null>(() => load(`${prefix}active`, null));
   const [lang, setLangState] = useState<Lang>(initialLang);
   const [theme, setThemeState] = useState<Theme>(() => load<Theme>("saathi.theme", "system"));
-  const [receipts, setReceipts] = useState<ReceiptMeta[]>(() => (connection ? load(`${prefix}receipts`, []) : []));
+  const [receipts, setReceipts] = useState<ReceiptMeta[]>(() => load(`${prefix}receipts`, []));
   const [prefs, setPrefsState] = useState<Prefs>(() => ({ ...DEFAULT_PREFS, ...load<Partial<Prefs>>("saathi.prefs", {}) }));
 
   const api = useMemo<Api | null>(() => {
-    if (!connection) return null;
     return connection.mode === "demo" ? new DemoApi() : new HttpApi(connection.apiUrl, connection.apiKey);
   }, [connection]);
 
   // Reload per-mode records when the connection changes.
   useEffect(() => {
-    if (!connection) return;
-    const p = `saathi.${connection.mode}.`;
+    const p = storagePrefix(connection);
     setUserState(load(`${p}user`, null));
     setChats(load(`${p}chats`, []));
     setReceipts(load(`${p}receipts`, []));
@@ -145,11 +139,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [prefs]);
 
   const setPrefs = useCallback((patch: Partial<Prefs>) => setPrefsState((p) => ({ ...p, ...patch })), []);
-
-  const disconnect = useCallback(() => {
-    save("saathi.connection", null);
-    setConnection(null);
-  }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang === "hi" ? "hi" : "en";
@@ -168,16 +157,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     save("saathi.connection", c);
     setConnection(c);
   }, []);
+  const connectOwner = useCallback((apiKey: string) => connect({ mode: "live", apiUrl: ENV_URL || DEFAULT_API_URL, apiKey: apiKey.trim() }), [connect]);
+  // Saved as a deliberate choice, so it also wins over a key in web/.env.local.
+  const connectPublic = useCallback(() => connect(guestConnection(ENV_URL)), [connect]);
+  const connectDemo = useCallback(() => connect(demoConnection()), [connect]);
 
   const signOut = useCallback(() => {
-    if (connection) removeByPrefix(`saathi.${connection.mode}.`);
-    if (connection?.mode === "demo") DemoApi.reset();
+    removeByPrefix(storagePrefix(connection));
+    if (connection.mode === "demo") DemoApi.reset();
     save("saathi.connection", null);
     setUserState(null);
     setChats([]);
     setReceipts([]);
     setActive(null);
-    setConnection(null);
+    // No connect screen to fall back to: the default (public, or the .env.local key) takes over.
+    setConnection(pickConnection(null, ENV));
   }, [connection]);
 
   const saveReceipt = useCallback(
@@ -253,6 +247,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value: SessionValue = {
     connection,
+    access,
     api,
     user,
     chats,
@@ -261,9 +256,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     lang,
     theme,
     prefs,
-    envConfigured: !!ENV_KEY,
-    connect,
-    disconnect,
+    connectOwner,
+    connectPublic,
+    connectDemo,
     signOut,
     saveReceipt,
     setPrefs,
