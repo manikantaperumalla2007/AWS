@@ -12,15 +12,25 @@ npm install
 npm run dev          # http://localhost:5173
 ```
 
-How it connects:
+How it connects (`src/lib/connection.ts`, `docs/GUEST-MODE.md`):
 
-- **Live**: `web/.env` holds only the deployed API's address. The access key
-  (SSM `/govagent/api-key`) is never committed: the repository is public, and a
-  key built into the site would be readable by every visitor. Paste it on the
-  **Connect** screen (it stays in that browser), or for local development put it
-  in `web/.env.local` (gitignored, see `.env.local.example`) to open straight
-  into Live mode.
-- **Try the offline demo**: a scripted, in-browser stand-in for the backend
+- **Public version (default)**: with no key anywhere, the app opens straight at
+  the counter as a live **guest**. Requests carry no `x-api-key` header, and the
+  server limits guests to lookups (helpline numbers, office details, how to
+  apply), with daily limits. There is no connect screen and no sign-up: the
+  guest's user record is made when the first slip is handed over. Guest chats
+  are kept apart from the owner's in this browser (`saathi.guest.*`).
+- **Owner access**: Settings > Connection > **Owner access**: paste the key
+  (SSM `/govagent/api-key`). It is checked first (a wrong key is refused, never
+  quietly treated as a guest) and saved in that browser only. For local
+  development put it in `web/.env.local` (gitignored, see `.env.local.example`).
+  The key is never committed and never built into the site: the repository is
+  public, and a built-in key would be readable by every visitor.
+  **Use the public version** drops the key again.
+- **Messages**: too many messages from the public version (HTTP 429) show as
+  "Too many messages for now, please try again later". A refused owner key shows
+  a banner with a button to switch to the public version.
+- **Try the offline demo** (Settings > Connection): a scripted, in-browser stand-in for the backend
   (`src/lib/demo-api.ts`). Nothing reaches AWS or any website. What you write
   decides which path it plays:
   - "My electricity bill is wrong": asks for missing details, then an OTP
@@ -47,6 +57,11 @@ the tab (sessionStorage `saathi.rec`); `?rec=0` turns it off. Nothing else
 changes, and the run is still the scripted demo with sample data.
 
 `npm run build` type-checks and builds to `web/dist`.
+
+Unit tests (connection choice, headers, error messages, strings) live next to
+the code as `src/**/*.test.ts` and run with the repository's vitest, from the
+repository root: `npx vitest run web/src`. `npm run build` type-checks them
+too, resolving `vitest` from the root `node_modules`.
 
 ## What's in the app
 
@@ -87,8 +102,11 @@ Saathi is drawn as a **sarkari khidki**: a government office counter.
   Save / Try again), and at the bottom "Behind the counter", which opens the
   job log in plain words or the technical view.
 
-- **Setup in two screens**: language, then name and state. Other details are
-  asked for on a slip only when a task needs them.
+- **Setup in two screens** (owner and offline demo; the public version skips
+  it): language, then name and state. Other details are asked for on a slip
+  only when a task needs them.
+- **Public version**: a "Public" mark, a line on the request slip saying what it
+  can do, and lookup-style samples under "Services at this counter".
 - **Alerts** when the user is needed or a task ends: a chime, a tab-title
   badge, and an optional browser notification (offered once on the ticket;
   Settings > Alerts).
@@ -98,7 +116,8 @@ Saathi is drawn as a **sarkari khidki**: a government office counter.
   as an image, or retried if it failed; "My receipts" lists them all with
   search.
 - **Settings**: English / Hindi / Hinglish, light or dark theme, three text
-  sizes, connection, and sign-out (behind a confirmation).
+  sizes, connection (owner access, public version, offline demo), and sign-out
+  (behind a confirmation).
 
 ## How it maps to the API
 
@@ -118,7 +137,7 @@ fresh links.
 
 ## Layout
 
-- `src/lib/` — API client, demo backend, polling hooks, session state, alerts, voice, i18n (English / Hindi / Hinglish)
-- `src/screens/` — connect, onboarding, workspace
+- `src/lib/` — API client, connection choice (owner / guest / demo), demo backend, polling hooks, session state, alerts, voice, i18n (English / Hindi / Hinglish)
+- `src/screens/` — onboarding, workspace
 - `src/components/` — counter home (`Counter`), window, clerk, clock and LED board (`Khidki`), floating navigation buttons (`TopBar`), open request (`ChatPane`), its papers (`Papers` for the ticket and chits, `Composer` for the slips' controls, `Receipt`), "Full record" (`RecordSheet`, `Register`), backstage, settings, receipts, profile
 - `src/styles/` — design tokens (light/dark), shared styles (`app.css`, `desk.css`) and the counter styles (`khidki.css`)
