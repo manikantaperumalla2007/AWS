@@ -28,5 +28,5 @@ showcase/video/out/*
 !showcase/video/out/saathi-demo-v2.srt
 !showcase/video/out/saathi-demo-v2.vtt
 
-# The web app's shared defaults (API address and the shared access key) are committed on purpose.
+# The web app's shared defaults (API address only, never the key) are committed on purpose.
 !web/.env

@@ -14,12 +14,12 @@ npm run dev          # http://localhost:5173
 
 How it connects:
 
-- **Live by default**: `web/.env` holds the deployed API's address and the
-  shared access key (SSM `/govagent/api-key`), so the app opens connected, with
-  no Connect screen. That file is committed on purpose; anyone who can read the
-  repository can use the key. To use another address or key on one machine, put
-  them in `web/.env.local` (gitignored, see `.env.local.example`). Without any
-  key the app shows a **Connect** screen where you paste one.
+- **Live**: `web/.env` holds only the deployed API's address. The access key
+  (SSM `/govagent/api-key`) is never committed: the repository is public, and a
+  key built into the site would be readable by every visitor. Paste it on the
+  **Connect** screen (it stays in that browser), or for local development put it
+  in `web/.env.local` (gitignored, see `.env.local.example`) to open straight
+  into Live mode.
 - **Try the offline demo**: a scripted, in-browser stand-in for the backend
   (`src/lib/demo-api.ts`). Nothing reaches AWS or any website. What you write
   decides which path it plays:
