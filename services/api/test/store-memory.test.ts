@@ -5,7 +5,7 @@
 
 import type { JobEventRecord, JobRecord, SiteEntry } from "@govagent/shared";
 import { describe, expect, it } from "vitest";
-import { DEDUP_JOB_ID } from "../src/lib/ports.js";
+import { DEDUP_JOB_ID, QUOTA_JOB_ID } from "../src/lib/ports.js";
 import { MemoryStore } from "../src/lib/store-memory.js";
 
 const AT = "2026-11-29T10:00:00.000Z";
@@ -81,6 +81,18 @@ describe("MemoryStore follows DynamoStore", () => {
       { jobId: "DEDUP", sk: "msg#c1#s1", at: LATER },
       { jobId: "DEDUP", sk: "wa#3EB0ABC#0", at: AT },
     ]);
+  });
+
+  it("consumeQuota counts up to the limit under the QUOTA pseudo job, then refuses without counting", async () => {
+    const store = new MemoryStore();
+    const key = "2026-11-30#ip#203.0.113.7#jobs";
+    expect(await store.consumeQuota(key, 2, AT)).toBe(true);
+    expect(await store.consumeQuota(key, 2, LATER)).toBe(true);
+    expect(await store.consumeQuota(key, 2, LATER)).toBe(false);
+    expect(await store.consumeQuota("other", 0, AT)).toBe(false);
+    expect(await store.listEvents(QUOTA_JOB_ID)).toEqual([{ jobId: "QUOTA", sk: key, n: 2, at: LATER }]);
+    // A higher limit (another counter's) lets it go on.
+    expect(await store.consumeQuota(key, 3, LATER)).toBe(true);
   });
 
   it("putSite sets only the attributes it is given and keeps logged improvisations", async () => {

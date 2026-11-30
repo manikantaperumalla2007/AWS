@@ -2623,3 +2623,16 @@
   -webkit-mask-image: linear-gradient(transparent, #000 16px);
   mask-image: linear-gradient(transparent, #000 16px);
 }
+
+/* The public version says what it can do, right on the request slip. */
+.k-form .slip-guest {
+  margin: 10px 26px 0;
+  font-size: calc(12.5px * var(--fs, 1));
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+@media (max-width: 900px) {
+  .k-form .slip-guest {
+    margin: 8px 18px 0;
+  }
+}

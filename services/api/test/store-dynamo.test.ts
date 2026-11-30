@@ -33,7 +33,7 @@ const throttled = () => Object.assign(new Error("slow down"), { name: "Provision
 // Words that may appear bare in an expression: functions, keywords and key
 // attributes. Anything else must go through a #placeholder (reserved words).
 const BARE_OK = new Set([
-  "SET", "REMOVE", "AND", "OR", "NOT", "IN",
+  "SET", "REMOVE", "ADD", "AND", "OR", "NOT", "IN",
   "attribute_exists", "attribute_not_exists", "if_not_exists", "list_append", "contains",
   "userId", "conversationId", "jobId", "siteId", "sk",
 ]);
@@ -559,6 +559,34 @@ describe("idempotency", () => {
     });
     expect(await store.claimOnce("wa#ABC#0", AT)).toBe(false);
     await expect(fake(throttled()).store.claimOnce("wa#ABC#0", AT)).rejects.toThrow("slow down");
+  });
+});
+
+describe("guest quotas", () => {
+  it("consumeQuota is one conditional ADD on the QUOTA pseudo job: true below the limit, false at it", async () => {
+    const { store, input, sent } = fake({}, conditionFailed());
+    expect(await store.consumeQuota("2026-11-30#ip#203.0.113.7#messages", 40, AT)).toBe(true);
+    expect(input(0, UpdateCommand)).toEqual({
+      TableName: "t-job-events",
+      Key: { jobId: "QUOTA", sk: "2026-11-30#ip#203.0.113.7#messages" },
+      UpdateExpression: "ADD #n :one SET #at = :at",
+      ConditionExpression: "attribute_not_exists(#n) OR #n < :limit",
+      ExpressionAttributeNames: { "#n": "n", "#at": "at" },
+      ExpressionAttributeValues: { ":one": 1, ":at": AT, ":limit": 40 },
+    });
+    expect(await store.consumeQuota("2026-11-30#ip#203.0.113.7#messages", 40, AT)).toBe(false);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("a limit of 0 (or less) is never consumed, without a request", async () => {
+    const { store, sent } = fake();
+    expect(await store.consumeQuota("2026-11-30#all#jobs", 0, AT)).toBe(false);
+    expect(await store.consumeQuota("2026-11-30#all#jobs", -1, AT)).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("other errors are thrown, not read as 'over the limit'", async () => {
+    await expect(fake(throttled()).store.consumeQuota("k", 3, AT)).rejects.toThrow("slow down");
   });
 });
 

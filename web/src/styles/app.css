@@ -3270,3 +3270,33 @@ a {
     flex: 1 1 auto;
   }
 }
+
+/* Settings > Connection: owner key form, then the other two choices. */
+.settings .conn-owner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-self: stretch;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.settings .conn-owner h4 {
+  font-size: calc(14px * var(--fs, 1));
+  font-weight: 700;
+  color: var(--ink);
+}
+.settings .conn-owner .btn {
+  align-self: flex-start;
+}
+
+/* A banner that offers a way out (a refused key: "Use the public version"). */
+.banner-warn {
+  flex-wrap: wrap;
+  text-align: center;
+}
+.banner-action {
+  height: 30px;
+  padding: 0 12px;
+  font-size: calc(12.5px * var(--fs, 1));
+}

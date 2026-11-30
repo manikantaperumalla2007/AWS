@@ -297,13 +297,14 @@ export class GovAgentStack extends cdk.Stack {
       for (const statement of routerLlm) fn.addToRolePolicy(statement);
     }
     sites.grant(processFn, DB.scan); // planning reads the whole registry
+    jobEvents.grant(processFn, DB.update); // planning counts guest jobs (Store.consumeQuota, item jobId "QUOTA")
     sites.grant(inboundFn, DB.update); // IMPROVISED notes are appended to the site
 
     users.grant(apiFn, DB.get, DB.put, DB.update);
     conversations.grant(apiFn, DB.get, DB.put, DB.update);
     messages.grant(apiFn, DB.put, DB.query);
     jobs.grant(apiFn, DB.get);
-    jobEvents.grant(apiFn, DB.query);
+    jobEvents.grant(apiFn, DB.query, DB.update); // update: guest quotas (Store.consumeQuota)
     processFn.grantInvoke(apiFn);
     apiFn.addToRolePolicy(this.ssmGetParameter(SSM_PARAMS.apiKey));
     // Presigned screenshot URLs are signed with the api role, so it needs read access to them.

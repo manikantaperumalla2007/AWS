@@ -707,7 +707,7 @@ export function ChatPane({
               <motion.div className="banner banner-warn" role="alert" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
                 <KeyRound size={15} /> {access === "guest" ? t("guest_unavailable") : t("key_rejected")}
                 {access === "owner" && (
-                  <button type="button" className="btn btn-ghost btn-sm banner-action" onClick={connectPublic}>
+                  <button type="button" className="btn btn-ghost banner-action" onClick={connectPublic}>
                     {t("use_public")}
                   </button>
                 )}

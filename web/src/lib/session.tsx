@@ -123,14 +123,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return connection.mode === "demo" ? new DemoApi() : new HttpApi(connection.apiUrl, connection.apiKey);
   }, [connection]);
 
-  // Reload per-mode records when the connection changes.
-  useEffect(() => {
-    const p = storagePrefix(connection);
-    setUserState(load(`${p}user`, null));
-    setChats(load(`${p}chats`, []));
-    setReceipts(load(`${p}receipts`, []));
-    setActive(load(`${p}active`, null));
-  }, [connection]);
 
   useEffect(() => {
     document.documentElement.style.setProperty("--fs", TEXT_SCALE[prefs.textSize]);
@@ -153,8 +145,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     save("saathi.theme", theme);
   }, [theme]);
 
+  // The records are swapped in the same render as the connection, so an open chat is
+  // never read with the other connection (a guest must not poll the owner's ids).
   const connect = useCallback((c: Connection) => {
     save("saathi.connection", c);
+    const p = storagePrefix(c);
+    setUserState(load(`${p}user`, null));
+    setChats(load(`${p}chats`, []));
+    setReceipts(load(`${p}receipts`, []));
+    setActive(load(`${p}active`, null));
     setConnection(c);
   }, []);
   const connectOwner = useCallback((apiKey: string) => connect({ mode: "live", apiUrl: ENV_URL || DEFAULT_API_URL, apiKey: apiKey.trim() }), [connect]);

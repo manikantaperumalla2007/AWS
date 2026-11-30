@@ -512,9 +512,9 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     expect(actionsOn(s, "UsersTable")).toEqual(new Set([GET, PUT, UPDATE]));
     expect(actionsOn(s, "ConversationsTable")).toEqual(new Set([GET, PUT, UPDATE]));
     expect(actionsOn(s, "MessagesTable")).toEqual(new Set([PUT, QUERY]));
-    // Read-only: a job by its id, a job's events by range.
+    // Read-only: a job by its id, a job's events by range. UpdateItem only for the guest quota counters.
     expect(actionsOn(s, "JobsTable")).toEqual(new Set([GET]));
-    expect(actionsOn(s, "JobEventsTable")).toEqual(new Set([QUERY]));
+    expect(actionsOn(s, "JobEventsTable")).toEqual(new Set([QUERY, UPDATE]));
     expect(actionsOn(s, "SitesTable").size).toBe(0);
     expect(actionsOn(s, functionId(t, "govagent-process"))).toEqual(new Set(["lambda:InvokeFunction"]));
     expect(actionsOn(s, "parameter/govagent/api-key")).toEqual(new Set(["ssm:GetParameter"]));
@@ -538,7 +538,9 @@ describe("GovAgentStack (cdk.json defaults)", () => {
     for (const name of ["govagent-process", "govagent-inbound", "govagent-sweeper"]) {
       const s = statements(t, functionRoleId(t, name));
       for (const [table, actions] of ENGINE_TABLE_ACTIONS) {
-        expect(actionsOn(s, table), `${name} on ${table}`).toEqual(new Set(actions));
+        // Only planning (process) counts guest jobs with Store.consumeQuota, an UpdateItem on the job events.
+        const extra = name === "govagent-process" && table === "JobEventsTable" ? [UPDATE] : [];
+        expect(actionsOn(s, table), `${name} on ${table}`).toEqual(new Set([...actions, ...extra]));
       }
     }
   });
