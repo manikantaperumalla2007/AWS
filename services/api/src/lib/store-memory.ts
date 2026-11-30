@@ -16,7 +16,7 @@ import type {
   Stage,
   UserRecord,
 } from "@govagent/shared";
-import { ConflictError, DEDUP_JOB_ID, type JobPatch, type Store } from "./ports.js";
+import { ConflictError, DEDUP_JOB_ID, QUOTA_JOB_ID, type JobPatch, type Store } from "./ports.js";
 
 const copy = <T>(v: T): T => structuredClone(v);
 
@@ -205,6 +205,19 @@ export class MemoryStore implements Store {
     if (markers.some((m) => m.sk === key)) return false;
     putBySk(markers, { jobId: DEDUP_JOB_ID, sk: key, at } as unknown as JobEventRecord);
     this.events.set(DEDUP_JOB_ID, markers);
+    return true;
+  }
+
+  // --- guest quotas ---
+  // Counters share the job-events table, as in DynamoDB: listEvents(QUOTA_JOB_ID) returns them.
+  async consumeQuota(key: string, limit: number, at: string): Promise<boolean> {
+    const counters = this.events.get(QUOTA_JOB_ID) ?? [];
+    const item = counters.find((c) => c.sk === key) as unknown as { n: number; at: string } | undefined;
+    const n = item?.n ?? 0;
+    if (!(n < limit)) return false;
+    if (item) Object.assign(item, { n: n + 1, at });
+    else putBySk(counters, { jobId: QUOTA_JOB_ID, sk: key, n: 1, at } as unknown as JobEventRecord);
+    this.events.set(QUOTA_JOB_ID, counters);
     return true;
   }
 

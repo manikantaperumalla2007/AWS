@@ -266,6 +266,8 @@ export interface UserRecord {
   userId: string;
   profile: Record<string, string>;
   createdAt: string;
+  /** Created without the API key (public guest mode, docs/GUEST-MODE.md). */
+  guest?: boolean;
 }
 
 export interface ConversationRecord {
@@ -280,6 +282,8 @@ export interface ConversationRecord {
   contextStartSk: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Created without the API key (public guest mode): guests may only use guest conversations. */
+  guest?: boolean;
 }
 
 export interface MessageRecord {
@@ -319,6 +323,8 @@ export interface JobRecord {
   jobId: string;
   conversationId: string;
   userId: string;
+  /** Copied from the user at creation: lookup-only job that guests may read (docs/GUEST-MODE.md). */
+  guest?: boolean;
   status: JobStatus;
   plan: PlanningOutput;
   pending: JobPending | null;

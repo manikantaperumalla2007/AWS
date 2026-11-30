@@ -105,6 +105,20 @@ export const LIMITS = {
   supervisorChatMessages: 10,
 } as const;
 
+/**
+ * Public guest mode (docs/GUEST-MODE.md): what callers without the API key may
+ * do per UTC day, per IP and for all guests together. They protect the owner's
+ * WhatsApp account, Instinct and the LLM budget, so they are code constants.
+ */
+export const GUEST_LIMITS = {
+  users: { perIp: 10, all: 300 },
+  conversations: { perIp: 20, all: 500 },
+  messages: { perIp: 40, all: 600 },
+  /** Tasks sent to Instinct. */
+  jobs: { perIp: 3, all: 30 },
+} as const;
+export type GuestQuota = keyof typeof GUEST_LIMITS;
+
 /** Router call settings (Phase 1). */
 export const LLM_DEFAULTS = {
   temperature: 0.2,

@@ -52,6 +52,12 @@ export type JobPatch = Partial<
  */
 export const DEDUP_JOB_ID = "DEDUP";
 
+/**
+ * Pseudo job id in govagent-job-events under which consumeQuota keeps the guest
+ * counters (docs/GUEST-MODE.md). Their keys hold IPs: nothing may serve this id.
+ */
+export const QUOTA_JOB_ID = "QUOTA";
+
 export class ConflictError extends Error {
   constructor(message: string) {
     super(message);
@@ -144,6 +150,15 @@ export interface Store {
    * Stored in govagent-job-events under jobId DEDUP_JOB_ID, with sk = key.
    */
   claimOnce(key: string, at: string): Promise<boolean>;
+
+  // --- guest quotas ---
+  /**
+   * Atomic conditional increment of the counter `key`: adds 1 and returns true only
+   * while the count is below `limit`; returns false (and changes nothing) once it
+   * reached it. Stored in govagent-job-events under jobId QUOTA_JOB_ID, with sk = key
+   * (e.g. "2026-11-30#ip#203.0.113.7#messages").
+   */
+  consumeQuota(key: string, limit: number, at: string): Promise<boolean>;
 
   // --- sites (govagent-sites) ---
   listSites(): Promise<SiteRecord[]>;

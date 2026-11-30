@@ -37,7 +37,7 @@ import {
   type UserRecord,
 } from "@govagent/shared";
 import type { TableNames } from "./config.js";
-import { ConflictError, DEDUP_JOB_ID, type JobPatch, type Store } from "./ports.js";
+import { ConflictError, DEDUP_JOB_ID, QUOTA_JOB_ID, type JobPatch, type Store } from "./ports.js";
 
 /** GSI on govagent-jobs: PK status, SK createdAt. */
 const JOBS_BY_STATUS_INDEX = "byStatus";
@@ -450,6 +450,23 @@ export class DynamoStore implements Store {
   async claimOnce(key: string, at: string): Promise<boolean> {
     // All markers share one partition, so "no item with this sk" is the test.
     return this.putNew(this.tables.jobEvents, { jobId: DEDUP_JOB_ID, sk: key, at }, "sk");
+  }
+
+  // --- guest quotas ---
+
+  async consumeQuota(key: string, limit: number, at: string): Promise<boolean> {
+    // attribute_not_exists(n) would let a first request through a limit of 0.
+    if (!(limit > 0)) return false;
+    // One conditional UpdateItem: concurrent requests can't both take the last unit.
+    const out = await this.update({
+      TableName: this.tables.jobEvents,
+      Key: { jobId: QUOTA_JOB_ID, sk: key },
+      UpdateExpression: "ADD #n :one SET #at = :at",
+      ConditionExpression: "attribute_not_exists(#n) OR #n < :limit",
+      ExpressionAttributeNames: names("n", "at"),
+      ExpressionAttributeValues: { ":one": 1, ":at": at, ":limit": limit },
+    });
+    return out !== null;
   }
 
   // --- sites ---

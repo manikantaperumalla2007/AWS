@@ -53,5 +53,7 @@ export function screenshotKey(jobId: string, id: string, mimeType: string): stri
 export const ProcessEventSchema = z.object({
   conversationId: z.string().min(1),
   messageSk: z.string().min(1),
+  /** Guest messages only: the caller's IP, used only to count the per-IP job quota (never logged). */
+  guestIp: z.string().max(64).optional(),
 });
 export type ProcessEvent = z.output<typeof ProcessEventSchema>;

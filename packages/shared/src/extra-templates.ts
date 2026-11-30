@@ -14,6 +14,8 @@ export const EXTRA_TEMPLATE_KEYS = [
   "final_done",
   "final_done_no_ref",
   "final_failed",
+  "guest_lookup_only",
+  "guest_limit",
 ] as const;
 export type ExtraTemplateKey = (typeof EXTRA_TEMPLATE_KEYS)[number];
 
@@ -27,6 +29,10 @@ const EXTRA_TEMPLATES_EN: Record<ExtraTemplateKey, string> = {
   final_done: "It's done. Your reference number is {ref}. Screenshots are attached for your records.",
   final_done_no_ref: "It's done. Screenshots are attached for your records.",
   final_failed: "I couldn't finish this on the website. Message me when you want me to try again.",
+  // Public guest mode (docs/GUEST-MODE.md).
+  guest_lookup_only:
+    "In this public demo I can look things up on government websites for you, like a helpline number, office details or how to apply for something. Filing, logging in and payments aren't available here.",
+  guest_limit: "The public demo has reached today's limit. Please try again tomorrow.",
 };
 
 const EXTRA_TEMPLATES_HINGLISH: Record<ExtraTemplateKey, string> = {
@@ -39,6 +45,9 @@ const EXTRA_TEMPLATES_HINGLISH: Record<ExtraTemplateKey, string> = {
   final_done: "Ho gaya. Aapka reference number {ref} hai. Screenshots aapke records ke liye bheje hain.",
   final_done_no_ref: "Ho gaya. Screenshots aapke records ke liye bheje hain.",
   final_failed: "Website pe ye kaam poora nahi ho paaya. Jab dobara try karna ho, message kar dena.",
+  guest_lookup_only:
+    "Is public demo mein main government websites pe jaankari dhoondh sakta hoon, jaise helpline number, office ki details ya apply karne ka tareeka. Filing, login aur payment yahan available nahi hai.",
+  guest_limit: "Public demo ki aaj ki limit poori ho gayi hai. Kal phir try karna.",
 };
 
 export function renderExtraTemplate(
