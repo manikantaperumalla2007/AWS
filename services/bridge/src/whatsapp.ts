@@ -22,6 +22,45 @@ import { parsePairPhone } from "./config.js";
 import { errInfo, mask, type Log } from "./log.js";
 import type { TextSender } from "./outbound.js";
 
+/** WhatsApp Web's service worker names the client revision WhatsApp currently runs. */
+const WA_WEB_SW_URL = "https://web.whatsapp.com/sw.js";
+/** Without browser-like headers web.whatsapp.com serves a page without the revision. */
+const WA_WEB_HEADERS = {
+  "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+  accept: "*/*",
+  "sec-fetch-site": "none",
+};
+/** Close code WhatsApp sends to a client whose version it no longer accepts. */
+export const CLIENT_OUTDATED = 405;
+
+export type WaVersion = [number, number, number];
+
+/** The client revision in WhatsApp Web's service worker (the JSON in it is escaped), or null. */
+export function parseClientRevision(sw: string): number | null {
+  const m = /\\?"client_revision\\?"\s*:\s*(\d{6,})/.exec(sw);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * The WhatsApp Web version to announce. WhatsApp closes connections from versions it no
+ * longer accepts (code 405, "client outdated"), and Baileys' own list on GitHub can lag
+ * days behind WhatsApp (2026-12-01: the bridge was locked out for 6 hours). So read the
+ * live revision from web.whatsapp.com and use whichever of the two is newer.
+ */
+export async function currentWaVersion(log: Log, fetchImpl: typeof fetch = fetch): Promise<WaVersion> {
+  const [live, listed] = await Promise.all([
+    fetchImpl(WA_WEB_SW_URL, { headers: WA_WEB_HEADERS, signal: AbortSignal.timeout(10_000) })
+      .then(async (res) => (res.ok ? parseClientRevision(await res.text()) : null))
+      .catch(() => null),
+    fetchLatestBaileysVersion({ timeout: 10_000 }).then((r) => r.version as WaVersion),
+  ]);
+  if (live === null) {
+    log.warn("could not read WhatsApp Web's current version; using Baileys' list", { version: listed.join(".") });
+    return listed;
+  }
+  return live > listed[2] ? [2, 3000, live] : listed;
+}
+
 /** Pairing codes issued per run before giving up (each one pushes a notification to the phone). */
 const MAX_PAIRING_CODES = 5;
 
@@ -99,6 +138,8 @@ interface WhatsAppOptions {
   /** Writes a raw line to stdout (pairing code, QR). */
   print: (text: string) => void;
   baileysLogLevel: BaileysLogLevel;
+  /** The WhatsApp Web version to announce (default: currentWaVersion). */
+  waVersion?: () => Promise<WaVersion>;
 }
 
 export interface WhatsAppLink extends TextSender {
@@ -116,6 +157,7 @@ export async function startWhatsApp(opts: WhatsAppOptions): Promise<WhatsAppLink
   let stopping = false;
   let attempt = 0;
   let codesIssued = 0;
+  let lastVersion = "";
   let reconnectTimer: NodeJS.Timeout | undefined;
 
   const fatal = (exitCode: number, message: string, data?: Record<string, unknown>) => {
@@ -183,7 +225,9 @@ export async function startWhatsApp(opts: WhatsAppOptions): Promise<WhatsAppLink
             : `NOT LINKED and no phone in SSM ${opts.pairPhoneParam}: showing a QR (WhatsApp > Linked devices > Link a device)`,
         );
       }
-      const { version } = await fetchLatestBaileysVersion({ timeout: 10_000 });
+      const version = await (opts.waVersion ?? (() => currentWaVersion(log)))();
+      if (attempt === 0 || lastVersion !== version.join(".")) log.info("connecting to WhatsApp", { version: version.join(".") });
+      lastVersion = version.join(".");
       const s = makeWASocket({
         version,
         auth: state,
@@ -233,7 +277,11 @@ export async function startWhatsApp(opts: WhatsAppOptions): Promise<WhatsAppLink
             return;
           }
           attempt++;
-          log.warn("WhatsApp connection closed; reconnecting", { status, inMs: decision.delayMs });
+          log.warn("WhatsApp connection closed; reconnecting", {
+            status,
+            inMs: decision.delayMs,
+            ...(status === CLIENT_OUTDATED ? { why: `WhatsApp refused this client version as outdated (${lastVersion})` } : {}),
+          });
           scheduleReconnect(decision.delayMs);
         }
       });

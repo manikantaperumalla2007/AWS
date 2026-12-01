@@ -6,12 +6,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLog } from "../src/log.js";
 import {
   backoffMs,
+  CLIENT_OUTDATED,
+  currentWaVersion,
   decideReconnect,
   disconnectStatus,
   EXIT_NEEDS_OPERATOR,
   formatPairingCode,
   isLinked,
   pairingCodeLine,
+  parseClientRevision,
   startWhatsApp,
   type WhatsAppLink,
 } from "../src/whatsapp.js";
@@ -98,6 +101,44 @@ describe("isLinked", () => {
   });
 });
 
+describe("WhatsApp Web version", () => {
+  // The service worker as web.whatsapp.com serves it: JSON with escaped quotes inside a JS string.
+  const SW = 'self.__swData=JSON.parse(/*BTDS*/"{\\"dynamic_data\\":{\\"SiteData\\":{\\"server_revision\\":1056653580,\\"client_revision\\":1056653580}}}");';
+  const response = (body: string, ok = true) => ({ ok, text: async () => body }) as unknown as Response;
+  const quietLog = () => createLog(() => undefined);
+
+  it("reads the client revision from the service worker, escaped or not", () => {
+    expect(parseClientRevision(SW)).toBe(1056653580);
+    expect(parseClientRevision('{"client_revision": 1056653581}')).toBe(1056653581);
+    expect(parseClientRevision("<html>no revision here</html>")).toBeNull();
+  });
+
+  it("announces WhatsApp Web's live version when Baileys' list lags behind (the 405 lockout)", async () => {
+    const fetchImpl = vi.fn(async () => response(SW));
+    expect(await currentWaVersion(quietLog(), fetchImpl as unknown as typeof fetch)).toEqual([2, 3000, 1056653580]);
+    // Browser-like headers: without them web.whatsapp.com leaves the revision out.
+    expect(fetchImpl).toHaveBeenCalledWith("https://web.whatsapp.com/sw.js", expect.objectContaining({ headers: expect.objectContaining({ "sec-fetch-site": "none" }) }));
+  });
+
+  it("falls back to Baileys' list when web.whatsapp.com can't be read, and says so", async () => {
+    const lines: string[] = [];
+    const log = createLog((l) => lines.push(l));
+    for (const fetchImpl of [async () => response("", false), async () => response("<html></html>"), async () => { throw new Error("offline"); }]) {
+      expect(await currentWaVersion(log, fetchImpl as unknown as typeof fetch)).toEqual([2, 3000, 0]);
+    }
+    expect(lines.filter((l) => l.includes("could not read WhatsApp Web's current version"))).toHaveLength(3);
+  });
+
+  it("never goes below Baileys' list", async () => {
+    const older = response('"client_revision":100000');
+    expect(await currentWaVersion(quietLog(), (async () => older) as unknown as typeof fetch)).toEqual([2, 3000, 0].map((n, i) => (i === 2 ? Math.max(n, 100000) : n)));
+  });
+
+  it("405 is the client-outdated code", () => {
+    expect(CLIENT_OUTDATED).toBe(405);
+  });
+});
+
 describe("startWhatsApp", () => {
   let link: WhatsAppLink | undefined;
   afterEach(() => {
@@ -123,6 +164,7 @@ describe("startWhatsApp", () => {
       log: createLog((l) => lines.push(l)),
       print: (text) => printed.push(text),
       baileysLogLevel: "warn",
+      waVersion: async () => [2, 3000, 1056653580],
     });
     return { link, lines, printed, onFatal, pairingCodeFile };
   }
@@ -142,8 +184,9 @@ describe("startWhatsApp", () => {
 
   it("links by pairing code, reconnects at once on the 515 restart, and is connected without a second code", async () => {
     const { link, lines, printed, pairingCodeFile } = await start("919800000000");
-    expect(lines).toEqual(["WARN NOT LINKED: requesting a pairing code for the phone ending …0000"]);
+    expect(lines).toEqual(["WARN NOT LINKED: requesting a pairing code for the phone ending …0000", 'INFO connecting to WhatsApp {"version":"2.3000.1056653580"}']);
     expect(socket(0).config.qrTimeout).toBe(60_000);
+    expect((socket(0).config as unknown as { version: number[] }).version).toEqual([2, 3000, 1056653580]);
 
     socket(0).emit("connection.update", { qr: "ref-1" });
     socket(0).emit("connection.update", { qr: "ref-2" });

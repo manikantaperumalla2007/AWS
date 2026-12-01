@@ -5,7 +5,7 @@
 // the queue and comes back after the 60 s visibility timeout (FIFO keeps the
 // order). The text holds profile values (PRD Section 7): it is never logged.
 
-import { OutboundMessageSchema, type OutboundMessage } from "@govagent/shared";
+import { LIMITS, OutboundMessageSchema, type OutboundMessage } from "@govagent/shared";
 import { errInfo, type Log } from "./log.js";
 
 export interface ReceivedMessage {
@@ -101,14 +101,25 @@ export interface OutboundDeps {
   onSent: (jobId: string) => void;
   log: Log;
   clock: Clock;
+  /** Jobs whose messages were dropped as stale: their later messages (the STOP) are dropped too. */
+  staleJobs?: Set<string>;
 }
+
+/**
+ * A message older than this belongs to a job the backend has already ended: it times a
+ * job out after this long without a word from Instinct, and nothing from Instinct can
+ * arrive while its messages sit in the queue (e.g. WhatsApp was down). Sending it late
+ * would start a dead job on Instinct (seen 2026-12-01 after a 6-hour WhatsApp outage).
+ */
+export const STALE_AFTER_MS = LIMITS.instinctSilenceMs;
+const defaultStaleJobs = new Set<string>();
 
 /** Pause between checks while WhatsApp is down or the Instinct JID is unknown. */
 const IDLE_WAIT_MS = 2000;
 /** Pause after an unexpected SQS error. */
 const ERROR_WAIT_MS = 5000;
 
-type OutboundOutcome = "not_ready" | "empty" | "invalid" | "sent" | "send_failed";
+type OutboundOutcome = "not_ready" | "empty" | "invalid" | "stale" | "sent" | "send_failed";
 
 /** One receive -> validate -> send -> delete cycle. */
 export async function processNextOutbound(deps: OutboundDeps, signal?: AbortSignal): Promise<OutboundOutcome> {
@@ -125,7 +136,21 @@ export async function processNextOutbound(deps: OutboundDeps, signal?: AbortSign
     await deps.queue.remove(received.receiptHandle);
     return "invalid";
   }
-  const { jobId, kind, text } = parsed.message;
+  const { jobId, kind, text, createdAt } = parsed.message;
+
+  const staleJobs = deps.staleJobs ?? defaultStaleJobs;
+  const ageMs = deps.clock.now() - Date.parse(createdAt);
+  if (staleJobs.has(jobId) || ageMs > STALE_AFTER_MS) {
+    if (staleJobs.size >= 1000) staleJobs.clear();
+    staleJobs.add(jobId);
+    log.warn("dropped a stale message: its job already timed out on the backend", {
+      jobId,
+      kind,
+      ageMin: Math.round(ageMs / 60_000),
+    });
+    await deps.queue.remove(received.receiptHandle);
+    return "stale";
+  }
 
   await deps.pacer.wait(signal);
   const jid = deps.instinctJid();

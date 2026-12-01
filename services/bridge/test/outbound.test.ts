@@ -6,6 +6,7 @@ import {
   parseOutbound,
   processNextOutbound,
   runOutboundLoop,
+  STALE_AFTER_MS,
   type Clock,
   type OutboundDeps,
   type OutboundQueue,
@@ -234,5 +235,41 @@ describe("runOutboundLoop", () => {
     await runOutboundLoop(h.deps, controller.signal);
     expect(receives).toBe(2);
     expect(h.lines.some((l) => l.startsWith("ERROR outbound queue error"))).toBe(true);
+  });
+});
+
+describe("stale messages (queued while WhatsApp was down)", () => {
+  const CREATED = Date.parse("2026-11-29T10:00:00.000Z");
+  const msg = (jobId: string, kind: string, createdAt: string) =>
+    JSON.stringify({ v: 1, jobId, kind, text: SECRET, createdAt });
+
+  it("drops a message older than the backend's 10-minute timeout, and its job's later STOP, without sending", async () => {
+    const h = harness({
+      bodies: [
+        msg("JOLD01", "TASK", "2026-11-29T10:00:00.000Z"),
+        msg("JOLD01", "STOP", "2026-11-29T10:10:30.000Z"), // fresh itself, but its task was dropped
+        msg("JNEW01", "TASK", "2026-11-29T10:10:40.000Z"),
+      ],
+    });
+    h.deps.staleJobs = new Set();
+    const t = h.clock.now();
+    h.clock.now = () => t - 1_000_000 + CREATED + STALE_AFTER_MS + 60_000; // 11 minutes after the first message
+    expect(await processNextOutbound(h.deps)).toBe("stale");
+    expect(await processNextOutbound(h.deps)).toBe("stale");
+    expect(await processNextOutbound(h.deps)).toBe("sent");
+    expect(h.calls.filter((c) => c.startsWith("send:"))).toHaveLength(1);
+    expect(h.calls).toEqual(expect.arrayContaining(["delete:rh0", "delete:rh1", "delete:rh2"]));
+    expect(h.jobs).toEqual(["JNEW01"]);
+    const dropped = h.lines.filter((l) => l.includes("dropped a stale message"));
+    expect(dropped).toHaveLength(2);
+    expect(dropped[0]).toContain('"ageMin":11');
+    expect(h.lines.join("\n")).not.toContain("Asha");
+  });
+
+  it("sends a message just under the limit", async () => {
+    const h = harness({ bodies: [msg("JEDGE1", "OTP", "2026-11-29T10:00:00.000Z")] });
+    h.deps.staleJobs = new Set();
+    h.clock.now = () => CREATED + STALE_AFTER_MS - 1000;
+    expect(await processNextOutbound(h.deps)).toBe("sent");
   });
 });
