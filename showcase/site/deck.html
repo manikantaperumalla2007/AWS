@@ -1,0 +1,988 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Saathi · Venture Presentation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400..700;1,400..700&family=JetBrains+Mono:wght@400;600;700&family=Mukta:wght@400;500;600;700&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<style>
+:root{--paper:#F3EEE3;--paper2:#E6DECB;--receipt:#FBF8F1;--ink:#1F1B2E;--ink2:#2B2640;--soft:#4F4A5E;--softd:#CBC4D9;--stamp:#5B3E96;--stampd:#B9A3E8;--saffron:#E9A23B;--line:#D3C8AF;--lined:#463F5E;--violetd:#7B63B5;--rust:#9A4F00;
+--serif:'Fraunces','Mukta',Georgia,serif;--sans:'Mukta',Arial,sans-serif;--mono:'JetBrains Mono','Courier New',monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:#14121f;overflow:hidden;-webkit-font-smoothing:antialiased}
+#viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#stage{width:1920px;height:1080px;position:relative;flex:none;transform-origin:center center}
+.slide{position:absolute;inset:0;overflow:hidden;padding:128px 128px 160px;display:flex;flex-direction:column;gap:32px;background:var(--paper);color:var(--ink);font-family:var(--sans);opacity:0;visibility:hidden;transition:opacity .45s ease,visibility 0s linear .45s}
+.slide.active{opacity:1;visibility:visible;transition:opacity .45s ease}
+.slide.dark{background:var(--ink);color:var(--paper)}
+.slide.violet{background:var(--stamp);color:var(--paper)}
+.slide>*{position:relative;z-index:1}
+.slide>.bg{position:absolute;left:0;top:0;z-index:0}
+.notes{display:none}
+svg text{font-family:var(--sans)}
+
+/* type */
+.eyebrow{font:600 24px/1.2 var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--stamp)}
+.dark .eyebrow{color:var(--saffron)}.violet .eyebrow{color:var(--paper)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:32px;height:64px;flex:none}
+.tracker{display:flex;align-items:center;gap:20px}
+.tk{font:400 24px/1.2 var(--sans);color:var(--soft)}
+.dark .tk,.violet .tk{color:var(--softd)}
+.cv rect{fill:var(--paper2)}.dark .cv rect{fill:var(--lined)}.violet .cv rect{fill:var(--violetd)}
+.cv rect.on{fill:var(--stamp)}.dark .cv rect.on,.violet .cv rect.on{fill:var(--saffron)}
+h1{font:600 160px/1 var(--serif);letter-spacing:-4px}
+h2{font:600 60px/1.1 var(--serif);letter-spacing:-1px;max-width:1560px;flex:none}
+h3{font:600 36px/1.15 var(--serif)}
+.lede{font:400 36px/1.35 var(--sans)}
+.body{font:400 28px/1.35 var(--sans);color:var(--soft)}
+.small{font:400 24px/1.3 var(--sans);color:var(--soft)}
+.dark .small,.dark .body{color:var(--softd)}
+.ink{color:var(--ink)!important}
+.lab{font:600 24px/1.2 var(--mono);letter-spacing:.5px;text-transform:uppercase;color:var(--stamp)}
+.dark .lab{color:var(--stampd)}
+.lab.mute{color:var(--soft)}.dark .lab.mute{color:var(--softd)}
+.mono{font-family:var(--mono)}
+.num{font:600 88px/1 var(--serif);letter-spacing:-2px;color:var(--stamp)}
+.dark .num{color:var(--saffron)}
+.pull{font:italic 400 36px/1.25 var(--serif);color:var(--ink);flex:none}
+.dark .pull{color:var(--saffron)}.violet .pull{color:var(--paper)}
+.src{position:absolute!important;left:128px;bottom:64px;width:1480px;font:400 24px/1.2 var(--sans);color:var(--soft)}
+.pg{position:absolute!important;right:128px;bottom:64px;font:400 24px/1.2 var(--mono);color:var(--soft)}
+.dark .src,.dark .pg,.violet .src,.violet .pg{color:var(--softd)}
+.hindi{font:600 88px/1.2 var(--sans);color:var(--saffron)}
+
+/* components */
+.card{background:var(--receipt);border:2px solid var(--line);border-radius:8px;padding:24px 28px;display:flex;flex-direction:column;gap:10px}
+.dark .card{background:var(--ink2);border-color:var(--lined)}
+.violet .card{border-color:var(--receipt)}
+.card.hi{background:var(--saffron);border-color:var(--saffron)}
+.card.hi .lab,.card.hi .small,.card.hi .body{color:var(--ink)}
+.shift{display:flex;gap:40px;align-items:flex-start;border-top:2px solid var(--ink);padding-top:24px;margin-top:auto;flex:none}
+.dark .shift{border-top-color:var(--softd)}
+.tag{align-self:center;flex:none;width:320px;border:3px solid var(--stamp);border-radius:8px;padding:8px 16px;font:700 24px/1.2 var(--mono);text-transform:uppercase;text-align:center;color:var(--stamp);transform:rotate(-3deg)}
+.dark .tag{border-color:var(--saffron);color:var(--saffron)}
+.sc{flex:1;display:flex;flex-direction:column;gap:6px}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chip{border:2px solid var(--stamp);border-radius:40px;padding:2px 16px;font:600 24px/1.3 var(--sans);color:var(--stamp);flex:none}
+.chip.off{border-color:var(--line);color:var(--soft)}
+.chip.sel{background:var(--saffron);border-color:var(--saffron);color:var(--ink)}
+.agt{display:inline-block;background:var(--saffron);color:var(--ink);border-radius:4px;padding:2px 10px;font:700 24px/1.2 var(--mono);text-transform:uppercase;white-space:nowrap}
+.agt.mute{background:var(--paper2)}
+.blh{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px}
+.kv{display:flex;gap:24px;align-items:baseline;border-bottom:2px dashed var(--line);padding:6px 0}
+.dark .kv{border-bottom-color:var(--lined)}
+.kk{flex:none;width:260px;font:400 24px/1.3 var(--mono);color:var(--soft)}
+.dark .kk{color:var(--softd)}
+.kvv{font:700 24px/1.3 var(--mono);color:var(--ink)}
+.dark .kvv{color:var(--paper)}
+.slide.enter .rise{animation:rise .65s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i,0) * 110ms)}
+@keyframes rise{from{opacity:0;transform:translateY(22px)}}
+
+/* cover */
+#cover{padding:128px;justify-content:space-between}
+.cover-mid{display:flex;justify-content:space-between;align-items:flex-end;gap:64px}
+.cover-title{width:1120px;display:flex;flex-direction:column;gap:28px}
+.tline{display:flex;align-items:baseline;gap:40px}
+.cover-foot{display:flex;justify-content:space-between;align-items:flex-end;gap:32px;border-top:2px solid var(--lined);padding-top:24px}
+.cover-foot .names{color:var(--paper)}
+.links p{text-align:right}
+.stamp{border:5px solid var(--saffron);color:var(--saffron);border-radius:12px;padding:16px 28px;font-family:var(--mono);font-weight:700;text-transform:uppercase;text-align:center;transform:rotate(-6deg);display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.s1{font-size:60px;line-height:1;letter-spacing:4px}.s2{font-size:24px;line-height:1.2;letter-spacing:1px}
+.slide.enter .stamp{animation:thump .55s cubic-bezier(.3,1.4,.5,1) .8s both}
+@keyframes thump{from{opacity:0;transform:rotate(-6deg) scale(1.6)}}
+
+/* problem */
+#loop .ring{fill:none;stroke:var(--line);stroke-width:4}
+#loop .node circle{fill:var(--receipt);stroke:var(--stamp);stroke-width:3;transition:fill .25s}
+#loop .node text{font:700 24px var(--mono);fill:var(--stamp)}
+#loop .node.hit circle{fill:var(--stamp)}#loop .node.hit text{fill:var(--receipt)}
+#loop .node.bad circle{fill:var(--rust);stroke:var(--rust)}
+#loop .lbl{font:400 24px var(--sans);fill:var(--ink)}#loop .lbl.fail{fill:var(--rust);font-weight:700}
+#loop .cbig{font:600 44px var(--serif);fill:var(--ink)}#loop .csm{font:400 24px var(--sans);fill:var(--soft)}
+.wf{width:300px;display:flex;flex-direction:column;gap:8px}
+.wf .num{font-size:64px}
+
+/* solution */
+.flow{display:flex;gap:12px;align-items:stretch}
+.ac{width:40px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.bubble{background:var(--ink);color:var(--paper);border-radius:18px;padding:14px 20px;font:400 28px/1.3 var(--sans)}
+.tool{margin-top:auto;border-top:2px dashed var(--line);padding-top:10px;font:600 24px/1.3 var(--sans);color:var(--stamp)}
+.rl{display:flex;justify-content:space-between;gap:12px;border-bottom:2px dashed var(--line);padding:8px 0}
+.rk{font:400 24px/1.3 var(--mono);color:var(--soft)}
+.rv{font:700 24px/1.3 var(--mono);color:var(--ink)}
+.mstamp{align-self:flex-end;border:3px solid var(--stamp);border-radius:8px;padding:4px 14px;font:700 24px/1.2 var(--mono);text-transform:uppercase;color:var(--stamp);transform:rotate(-6deg)}
+.slide.enter .mstamp{animation:thump .45s cubic-bezier(.3,1.4,.5,1) 1.3s both}
+.vtype{display:flex;align-items:center;gap:16px;flex:none}
+.vtype .lab{flex:none}
+
+/* canvas */
+.bmc{flex:1;display:grid;grid-template-columns:repeat(10,1fr);grid-template-rows:1fr 1fr auto;gap:12px}
+.blk{background:var(--receipt);border:2px solid var(--line);border-radius:8px;padding:16px 18px;display:flex;flex-direction:column;gap:8px;transition:transform .2s,box-shadow .2s}
+.blk:hover{transform:translateY(-3px);box-shadow:0 12px 30px rgba(31,27,46,.14)}
+.blk.ag{border:3px solid var(--stamp)}
+.bl{font:700 24px/1.2 var(--sans);color:var(--stamp)}
+.stt{margin-top:auto;align-self:flex-start;font:700 24px/1.2 var(--mono);text-transform:uppercase;padding:2px 10px;border-radius:4px;border:2px solid var(--line);color:var(--soft)}
+.stt.ok{background:var(--stamp);border-color:var(--stamp);color:var(--receipt)}
+.stt.risk{background:var(--rust);border-color:var(--rust);color:var(--receipt)}
+.g-kp{grid-column:1/3;grid-row:1/3}.g-ka{grid-column:3/5;grid-row:1/2}.g-kr{grid-column:3/5;grid-row:2/3}
+.g-vp{grid-column:5/7;grid-row:1/3}.g-cr{grid-column:7/9;grid-row:1/2}.g-ch{grid-column:7/9;grid-row:2/3}
+.g-cs{grid-column:9/11;grid-row:1/3}.g-co{grid-column:1/6;grid-row:3/4}.g-re{grid-column:6/11;grid-row:3/4}
+
+/* agents */
+#flow{position:relative;height:250px;flex:none}
+.nodecard{position:absolute;background:var(--receipt);border:2px solid var(--line);border-radius:8px;padding:20px;display:flex;flex-direction:column;gap:6px}
+.nodecard.hi{background:var(--saffron);border-color:var(--saffron)}
+.nodecard.end{background:transparent;border:none;border-top:3px solid var(--ink);border-bottom:3px solid var(--ink);border-radius:0;padding:16px 0;justify-content:center}
+.nodecard .role{font:700 24px/1.3 var(--sans);color:var(--ink)}
+.nodecard.hi .lab,.nodecard.hi .small{color:var(--ink)}
+.bml{display:flex;gap:24px;align-items:baseline;padding:16px 0;border-bottom:2px solid var(--line)}
+.bml:first-child{border-top:2px solid var(--line)}
+.bml .lab{flex:none;width:150px}
+.wl{font:700 24px var(--mono);fill:var(--rust)}
+
+/* interviews */
+#people .plab{font:400 24px var(--sans);fill:var(--ink)}
+#people .pdone{font:700 24px var(--mono);fill:var(--stamp)}
+.forces{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+
+/* autonomy */
+#matrix .q rect{fill:var(--receipt);stroke:var(--line);stroke-width:2}
+#matrix .q.hi rect{fill:var(--saffron);stroke:var(--saffron)}
+#matrix .qsub{font:600 24px var(--mono);fill:var(--soft)}
+#matrix .q.hi .qsub{fill:var(--ink)}
+#matrix .qt{font:600 34px var(--serif);fill:var(--ink)}
+#matrix .ax{font:400 24px var(--sans);fill:var(--soft)}
+#matrix .dl{font:400 24px var(--sans);fill:var(--ink)}
+#psf{display:flex;flex-direction:column;gap:10px}
+.psr{display:grid;grid-template-columns:250px 1fr 64px;align-items:center;column-gap:16px}
+.psl{font:400 24px/1.3 var(--sans);color:var(--ink)}
+.pbar{height:16px;background:var(--paper2);border-radius:8px;overflow:hidden}
+.pbar i{display:block;height:100%;width:0;background:var(--stamp);border-radius:8px}
+.psv{font:700 24px/1.3 var(--mono);color:var(--stamp);text-align:right}
+.pse{grid-column:1/-1;font:400 24px/1.3 var(--sans);color:var(--soft)}
+.ptot{display:flex;align-items:baseline;gap:20px;border-top:2px solid var(--ink);padding-top:10px;margin-top:4px}
+.ptot .num{font-size:56px}
+
+/* defence */
+.dtbl{width:100%;border-collapse:collapse;font:400 24px/1.3 var(--sans);color:var(--soft)}
+.dtbl th{background:var(--ink);color:var(--paper);text-align:left;padding:10px 14px;font-weight:600}
+.dtbl td{padding:9px 14px;border-bottom:2px solid var(--line);vertical-align:top}
+.dtbl td:first-child{color:var(--ink)}
+.sw{display:inline-block;width:18px;height:18px;border-radius:50%;margin-right:10px;vertical-align:-2px}
+.sw.have{background:var(--stamp)}.sw.build{background:var(--stampd)}.sw.gap{background:var(--rust)}
+.st-have{color:var(--ink);font-weight:600}.st-build{color:var(--stamp);font-weight:600}.st-gap{color:var(--rust);font-weight:700}
+#rings .core{fill:var(--ink)}#rings .coret{font:600 30px var(--serif);fill:var(--paper)}
+
+/* cost */
+#costchart .cl{font:400 24px var(--sans);fill:var(--softd)}
+#costchart .cvv{font:600 30px var(--serif);fill:var(--paper)}
+#costchart .tick text{font:400 24px var(--mono);fill:var(--softd)}
+#costchart .tick line{stroke:var(--lined)}
+#costchart .domain{stroke:var(--lined)}
+#costchart .mg{font:600 28px var(--serif);fill:var(--saffron)}
+
+/* market */
+#zoom{cursor:pointer;display:block}
+#zoom .z{stroke:var(--receipt);stroke-width:2}
+#zoom .zn{font:700 24px var(--mono)}
+#zoom .zv{font:600 28px var(--serif)}
+#zoom .lead{stroke:var(--ink);stroke-width:2}
+.mk{transition:box-shadow .3s,transform .3s}
+.mk.focus{box-shadow:0 0 0 4px var(--stamp);transform:translateX(-6px)}
+.mk.hi.focus{box-shadow:0 0 0 4px var(--ink)}
+.mkrow{display:flex;align-items:baseline;gap:24px}
+.mkrow .lab{width:72px;flex:none}
+.eqv{font:600 36px/1.15 var(--serif);color:var(--ink)}
+
+/* competition */
+#map .axl{font:400 24px var(--sans);fill:var(--soft)}
+#map .bn{font:600 24px var(--sans);fill:var(--ink)}
+#map .bs{font:400 24px var(--sans);fill:var(--soft)}
+.leg{display:flex;flex-direction:column;gap:14px}
+.lg{display:grid;grid-template-columns:22px 1fr;column-gap:14px;align-items:baseline}
+.lg i{width:20px;height:20px;border-radius:50%;display:block;transform:translateY(3px)}
+.lg b{font:700 24px/1.3 var(--sans);color:var(--ink)}
+.lg p{grid-column:2;font:400 24px/1.3 var(--sans);color:var(--soft)}
+
+/* so what */
+.violet .card .lab{color:var(--stamp)}
+.violet .card .small{color:var(--soft)}
+#bullets .bl1{font:400 24px var(--sans);fill:var(--ink)}
+#bullets .bv{font:600 24px var(--sans);fill:var(--stamp)}
+
+/* hindi subheads */
+.hsub{font:500 30px/1.3 var(--sans);color:var(--stamp);margin-top:-22px;flex:none}
+.dark .hsub,.violet .hsub{color:var(--saffron)}
+.hrow{display:flex;justify-content:space-between;align-items:flex-end;gap:48px;flex:none}
+.hrow>div:first-child{flex:1;min-width:0}
+.hrow .hsub{margin-top:8px}
+
+/* persona (problem) */
+.persona{width:400px;gap:12px;flex:none}
+.pname{font:600 36px/1.15 var(--serif);color:var(--ink)}
+.pstat{display:flex;justify-content:space-between;align-items:baseline;border-top:2px dashed var(--line);padding-top:10px}
+.persona .kk{width:auto}
+.pv{font:600 48px/1 var(--serif);color:var(--rust);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* chat typing + receipt print (solution) */
+.bubble{position:relative;border-bottom-left-radius:4px}
+.bubble.typing::after{content:'▍';animation:blink .8s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+#solution.enter .rl{animation:rise .4s cubic-bezier(.2,.7,.2,1) both}
+#solution.enter .rl:nth-of-type(1){animation-delay:2.5s}
+#solution.enter .rl:nth-of-type(2){animation-delay:2.75s}
+#solution.enter .rl:nth-of-type(3){animation-delay:3s}
+#solution.enter .mstamp{animation-delay:3.4s}
+
+/* demo */
+.vframe{width:840px;height:472px;flex:none;border-radius:12px;overflow:hidden;background:var(--ink2);border:2px solid var(--lined);position:relative}
+.vframe video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+.vph{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;align-items:center;gap:14px;text-align:center;padding:48px}
+.vframe.novid .vph{display:flex}.vframe.novid video{display:none}
+
+/* canvas meter */
+.meter{display:flex;flex-direction:column;gap:10px;flex:none}
+.mrow{display:flex;align-items:center;gap:16px}
+.meter .num{font-size:64px}
+
+/* retry slider (cost) */
+.slider{display:flex;align-items:center;gap:20px;padding-left:20px}
+.slider input{width:420px;height:28px;accent-color:var(--saffron);cursor:pointer}
+.slider .kvv{min-width:48px}
+
+/* market */
+.daily{font:700 24px/1.3 var(--mono);color:var(--ink);border-top:2px dashed rgba(31,27,46,.3);padding-top:8px}
+
+/* closing receipt */
+#receipt .hsub{margin-top:-14px}
+.rcpt{position:relative;width:660px;flex:none;background:var(--receipt);color:var(--ink);padding:36px 40px 40px;display:flex;flex-direction:column;box-shadow:0 30px 70px rgba(0,0,0,.45)}
+.rcpt::after{content:'';position:absolute;left:0;right:0;top:100%;height:14px;background:conic-gradient(from -45deg at 50% 100%,var(--receipt) 90deg,transparent 0) 0 0/28px 100%}
+.rh{font:700 40px/1.1 var(--sans);text-align:center;letter-spacing:2px;text-transform:uppercase}
+.rsub{font:400 22px/1.3 var(--mono);text-align:center;color:var(--soft);text-transform:uppercase;padding:6px 0 14px;border-bottom:2px solid var(--ink);margin-bottom:4px}
+.rr{display:flex;justify-content:space-between;gap:20px;padding:9px 0;border-bottom:2px dashed var(--line);font:400 24px/1.3 var(--mono);color:var(--soft)}
+.rr p:last-child{font-weight:700;color:var(--ink);text-align:right}
+.rstamp{align-self:center;margin-top:24px;border:5px solid var(--stamp);color:var(--stamp);border-radius:10px;padding:6px 24px;font:700 44px/1 var(--mono);letter-spacing:4px;text-transform:uppercase;transform:rotate(-6deg)}
+.slide.enter .rcpt{animation:print 1.4s cubic-bezier(.3,.6,.3,1) .3s both}
+@keyframes print{from{clip-path:inset(0 0 100% 0);transform:translateY(-30px)}}
+.slide.enter .rr{animation:rise .4s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(.6s + var(--r)*170ms)}
+.slide.enter .rstamp{animation:thump2 .5s cubic-bezier(.3,1.4,.5,1) 2.3s both}
+@keyframes thump2{from{opacity:0;transform:rotate(-6deg) scale(1.7)}}
+
+/* backup Q&A */
+.qa{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;flex:1;align-content:start}
+.qa .card{gap:14px}
+
+/* ui */
+#ui{position:fixed;inset:0;pointer-events:none;transition:opacity .4s}
+#ui.idle{opacity:0}
+#bar{position:absolute;left:0;top:0;right:0;height:4px;background:rgba(255,255,255,.08)}
+#bar i{display:block;height:100%;width:0;background:#E9A23B;transition:width .4s}
+#ctrl{position:absolute;right:20px;bottom:20px;display:flex;align-items:center;gap:6px;background:rgba(31,27,46,.82);border-radius:999px;padding:6px 8px;pointer-events:auto;font:600 14px var(--mono);color:#F3EEE3}
+#ctrl button{background:none;border:0;color:#F3EEE3;font:600 18px var(--mono);padding:6px 12px;border-radius:999px;cursor:pointer}
+#ctrl button:hover{background:rgba(255,255,255,.12)}
+#count{min-width:64px;text-align:center}
+#notes{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);width:min(900px,92vw);background:rgba(31,27,46,.94);color:#F3EEE3;border-radius:12px;padding:18px 22px;font:400 17px/1.5 var(--sans);box-shadow:0 10px 40px rgba(0,0,0,.4)}
+.static #ui{display:none}
+
+@media print{
+  @page{size:1920px 1080px;margin:0}
+  html,body{height:auto;overflow:visible;background:none}
+  #viewport{position:static;display:block;overflow:visible}
+  #stage{transform:none!important;width:1920px;height:auto}
+  .slide{position:relative;opacity:1!important;visibility:visible!important;transition:none!important;width:1920px;height:1080px;break-after:page;page-break-after:always}
+  #ui,#notes{display:none!important}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+
+<!-- 1 COVER -->
+<section class="slide dark" id="cover">
+  <svg class="bg" id="dots" aria-hidden="true"></svg>
+  <div><p class="eyebrow">Entrepreneurial Management · 3 December 2026</p></div>
+  <div class="cover-mid">
+    <div class="cover-title rise" style="--i:1">
+      <div class="tline"><h1>Saathi</h1><p class="hindi">साथी</p></div>
+      <p class="lede">A government counter in your pocket. Say what you need in your own words; Saathi completes it on the official website and hands back proof.</p>
+    </div>
+    <div class="stamp"><p class="s1">Completed</p><p class="s2">5 of 5 user tasks</p></div>
+  </div>
+  <div class="cover-foot rise" style="--i:3">
+    <p class="small names">Mani · Pranav · Abhishek · Mayank Asnora · Lakshay</p>
+  </div>
+  <aside class="notes">Saathi means companion. Say the one line on screen, then point at the stamp: all five tasks our test users asked for were completed on the official site. Today we show whether that working demo is also a business, block by block on our canvas.</aside>
+</section>
+
+<!-- 2 PROBLEM -->
+<section class="slide" id="problem">
+  <div class="top"><p class="eyebrow">Venture · The problem</p><div class="tracker"><p class="tk">Customer Segments</p><svg class="cv" data-on="cs"></svg></div></div>
+  <h2>Government services moved online, but the people who need them most can’t get through</h2>
+  <div style="display:flex;flex:1;align-items:center;justify-content:center;gap:48px">
+    <div style="width:1000px;display:flex;flex-direction:column;align-items:center;gap:8px"><p class="lab">One task on a portal today</p><svg id="loop" aria-label="Six steps in a loop: one failure sends you back to step one"></svg></div>
+    <div class="card persona rise" style="--i:3">
+      <p class="lab mute">Illustrative user</p>
+      <p class="pname">Sunita, 52 · Sitapur</p>
+      <p class="small">Wants her ration card status</p>
+      <div class="pstat"><p class="kk">Attempt</p><p class="pv" id="pAtt">1</p></div>
+      <div class="pstat"><p class="kk">Time lost</p><p class="pv" id="pMin">0 min</p></div>
+    </div>
+  </div>
+  <p class="pg"></p>
+  <aside class="notes">Start with one person’s afternoon, not with our product. Watch the dot go round: one failed captcha or an expired OTP and they start over. The card on the right is an illustrative person, not one of our five users: every lap of the dot is another attempt and more time lost. That person, stuck in this loop, is our customer segment.</aside>
+</section>
+
+<!-- 3 SOLUTION -->
+<section class="slide" id="solution">
+  <div class="top"><p class="eyebrow">Venture · What Saathi does</p><div class="tracker"><p class="tk">Value Proposition</p><svg class="cv" data-on="vp"></svg></div></div>
+  <h2>Saathi does the website work and hands back proof</h2>
+  <div class="flow">
+    <div class="card rise" style="flex:1;--i:1"><p class="lab">1 · You say it</p><p class="bubble" id="ask" data-text="“Mera ration card ka status check karna hai”">“Mera ration card ka status check karna hai”</p><p class="small">English, Hindi or Hinglish. No forms to read.</p></div>
+    <div class="ac"><svg class="arr"></svg></div>
+    <div class="card rise" style="flex:1;--i:3"><p class="lab">2 · Saathi clicks</p><p class="body ink">A planner picks the official site. Our browsing agent fills and submits the form.</p><p class="tool">.gov.in sites only</p></div>
+    <div class="ac"><svg class="arr"></svg></div>
+    <div class="card rise" style="flex:1;--i:5"><p class="lab">3 · It asks only when needed</p><div class="chips"><p class="chip">OTP</p><p class="chip">Consent</p><p class="chip">Missing detail</p></div><p class="small">Everything else runs without the person.</p></div>
+    <div class="ac"><svg class="arr"></svg></div>
+    <div class="card rise" style="flex:1;--i:7"><p class="lab">4 · You keep proof</p><div class="rl"><p class="rk">Status</p><p class="rv">Done</p></div><div class="rl"><p class="rk">Ref no.</p><p class="rv">From portal</p></div><div class="rl"><p class="rk">Screens</p><p class="rv">Attached</p></div><p class="mstamp">Completed</p></div>
+  </div>
+  <div class="vtype rise" style="margin-top:auto;--i:9"><p class="lab">Which kind of agent</p><p class="chip off">Wrapper</p><p class="chip off">Platform</p><p class="chip sel">Vertical agent: our call</p><p class="small">We rent only the language models; we built the browsing agent, the portal registry, the hand-off rules and the receipt.</p></div>
+  <p class="src">Source: Saathi live web app and repository. The example request is a real user task.</p>
+  <p class="pg"></p>
+  <aside class="notes">Let the request type itself, then the receipt prints and gets stamped. Four steps, left to right. The example is one of our real user tasks, a ration card status check. Step three is the promise: Saathi asks only for what the website truly needs from the person. The strip under the steps answers “isn’t this a wrapper?”: we rent only the language models, while the browsing agent, the portal know-how, the hand-off rules and the receipt are ours.</aside>
+</section>
+
+<!-- 4 DEMO -->
+<section class="slide dark" id="demo">
+  <div class="top"><p class="eyebrow">MVP · Demo</p><div class="tracker"><p class="tk">Value Proposition</p><svg class="cv" data-on="vp"></svg></div></div>
+  <h2>Saathi, start to finish</h2>
+  <div style="display:flex;gap:56px;flex:1;align-items:flex-start">
+    <div class="vframe" id="vframe"><video id="demovid" src="assets/saathi-demo.mp4" poster="assets/saathi-demo-poster.jpg" controls playsinline preload="metadata"><track kind="captions" src="assets/saathi-demo.vtt" srclang="en" label="English" default></video>
+      <div class="vph"><p class="lab">Demo video</p><p class="body">Video not found. It should be at <b class="mono">assets/saathi-demo.mp4</b> next to this file.</p></div></div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:14px">
+      <p class="lab">Watch for</p>
+      <div class="kv"><p class="kk" style="width:200px">1 · Ask</p><p class="small">The person writes what they need, in their own words</p></div>
+      <div class="kv"><p class="kk" style="width:200px">2 · Portal</p><p class="small">Saathi opens the official site and fills the form</p></div>
+      <div class="kv"><p class="kk" style="width:200px">3 · Hand-off</p><p class="small">It asks only when the site needs the person, like an OTP</p></div>
+      <div class="kv"><p class="kk" style="width:200px">4 · Proof</p><p class="small">A stamped receipt at the end</p></div>
+    </div>
+  </div>
+  <p class="src">Recorded on the live Saathi prototype.</p>
+  <p class="pg"></p>
+  <aside class="notes">The video has its own narration and captions, so let it play and stay quiet. It starts with sound when you arrive on the slide; if it is silent, click the speaker icon on the video. Point at the OTP moment: that is the only time the person is needed. If the video does not load, switch to the live prototype instead.</aside>
+</section>
+
+<!-- 5 CANVAS -->
+<section class="slide" id="bmc" style="gap:24px">
+  <p class="eyebrow">Venture · Business Model Canvas</p>
+  <div class="hrow"><div><h2>Our canvas, and how much of it is proven</h2></div>
+    <div class="meter"><div class="mrow"><p class="num" id="mcount">0</p><p class="small">of 9 blocks proven<br>1 at risk</p></div><svg id="msegs" aria-label="3 of 9 blocks proven, 1 at risk"></svg></div></div>
+  <div class="bmc" id="bmcgrid"></div>
+  <p class="pg"></p>
+  <aside class="notes">This is our whole canvas on one page, with an honest status on every block. Two blocks work in a live task, one is at risk, and the rest are being tested or assumed. Three blocks carry the agentic-shift tag: value proposition, key partners and cost structure. Key partners is the failure on slide 6, and cost structure gets its before-and-after on slide 10. The meter top right counts the blocks we have shown or measured: three of nine. The small canvas in the corner of every later slide shows which block we are arguing.</aside>
+</section>
+
+<!-- 5 AGENTS -->
+<section class="slide" id="agents">
+  <div class="top"><p class="eyebrow">MVP · Agents and failure point</p><div class="tracker"><p class="tk">Key Activities + Key Partners</p><svg class="cv" data-on="kp ka"></svg></div></div>
+  <h2>From request to receipt in four steps; Connection Bridge is the weak link</h2>
+  <div id="flow"></div>
+  <div style="display:flex;gap:48px;margin-top:auto">
+    <div class="card rise" style="flex:1;--i:4">
+      <div class="blh"><p class="lab">Where it broke · 1 Dec 2026</p><p class="agt">Agentic shift</p></div>
+      <p class="body ink">Our connection bridge dropped; every task timed out.</p>
+      <svg id="hours1" aria-label="About 6 of 24 hours lost"></svg>
+      <p class="small">About 6 of 24 hours lost. The portal worked; the partner link did not.</p>
+    </div>
+  </div>
+  <p class="src">Source: Saathi repository (PRD and decisions log) and job logs, 1 December 2026.</p>
+  <p class="pg"></p>
+  <aside class="notes">This is where we run the live task; follow the dots through the four steps. Step two is our own browsing agent. Step three: our code, not a language model, asks for the OTP, so no model ever sees it. Then name the failure before the panel does: on 1 December the portal worked, but our connection bridge dropped for about six hours and every task timed out. The agent is ours, but the temporary connection that reaches it sits inside every task; that is the weak link we are fixing.</aside>
+</section>
+
+<!-- 6 INTERVIEWS -->
+<section class="slide" id="interviews" style="gap:24px">
+  <div class="top"><p class="eyebrow">Discovery · Five user conversations</p><div class="tracker"><p class="tk">Customer Segments</p><svg class="cv" data-on="cs"></svg></div></div>
+  <h2>Five people asked Saathi for a real task, and it finished all five</h2>
+  <div style="display:flex;gap:56px;align-items:center">
+    <div class="rise" style="width:420px;--i:1"><p class="num" style="font-size:160px">5 / 5</p><p class="body ink">tasks completed on the official site</p></div>
+    <svg id="people" aria-label="Five people: three challan status checks and two ration card status checks, all completed"></svg>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:12px" class="rise" data-x="1">
+    <p class="lab">Switch forces · team summary</p>
+    <div class="forces">
+      <div class="card"><p class="lab">Push</p><p class="small">Captchas, English forms and repeat visits for a simple check</p></div>
+      <div class="card"><p class="lab">Pull</p><p class="small">Ask in your own words, get the answer with proof</p></div>
+      <div class="card"><p class="lab">Anxiety</p><p class="small">Low: a status check submits and pays nothing</p></div>
+      <div class="card"><p class="lab">Habit</p><p class="small">Asking family, a cyber café or a CSC</p></div>
+    </div>
+  </div>
+  <p class="src">Source: five user conversations and their tasks, run on the live Saathi prototype.</p>
+  <p class="pg"></p>
+  <aside class="notes">These are our five real users. Three asked Saathi to check a challan status and two a ration card status, and all five tasks finished on the official site. All five were status checks: read-only and low-stakes, so the agent can act without asking first, apart from any OTP the site demands. The switch forces are our team’s summary of the conversations; we did not record them, so if asked, say so plainly.</aside>
+</section>
+
+<!-- 7 AUTONOMY -->
+<section class="slide" id="autonomy" style="gap:28px">
+  <div class="top"><p class="eyebrow">Discovery · Autonomy fit</p><div class="tracker"><p class="tk">Customer Relationships</p><svg class="cv" data-on="cr"></svg></div></div>
+  <h2>The agent does the clicking; the person approves what matters</h2>
+  <div style="display:flex;gap:56px;flex:1">
+    <svg id="matrix" aria-label="Autonomy matrix: stakes against judgment versus effort"></svg>
+    <div style="flex:1;display:flex;flex-direction:column;gap:14px">
+      <p class="lab">Problem–solution fit scorecard</p>
+      <div id="psf"></div>
+    </div>
+  </div>
+  <p class="body ink">This is the relationship we sell: Saathi asks only when the site needs the person.</p>
+  <p class="src">Source: team scoring from five user tasks. Scores below 5 mark what we have not yet measured.</p>
+  <p class="pg"></p>
+  <aside class="notes">Our core task, filing on a portal, is high stakes and effort-heavy: the agent does the clicking and the person approves. All five interview tasks were status checks, which are low stakes, so there the agent can act alone. On the right is our own problem–solution fit score from the evidence we have: solving the task scores 5 because all five finished; willingness to pay scores 2 because we have not tested a price yet, and that is our next test.</aside>
+</section>
+
+<!-- 8 DEFENCE -->
+<section class="slide" id="defence">
+  <div class="top"><p class="eyebrow">Defensibility</p><div class="tracker"><p class="tk">Key Resources</p><svg class="cv" data-on="kr"></svg></div></div>
+  <h2>If a lab ships this free, we still own the portal know-how and the trust</h2>
+  <div style="display:flex;gap:56px;flex:1">
+    <svg id="rings" aria-label="Moat rings around Saathi"></svg>
+    <div style="flex:1;display:flex;flex-direction:column;gap:24px">
+      <table class="dtbl rise" style="--i:2">
+        <tr><th style="width:350px">Moat, inside out</th><th style="width:330px">What we have today</th><th style="width:130px">Status</th><th>How we build it</th></tr>
+        <tr><td><span class="sw have"></span>Our browsing agent</td><td>Built in-house</td><td class="st-have">Have</td><td>Extend to every new portal</td></tr>
+        <tr><td><span class="sw have"></span>Hand-off and privacy rules</td><td>OTPs never reach the LLM</td><td class="st-have">Have</td><td>Publish the test suite</td></tr>
+        <tr><td><span class="sw build"></span>Portal registry</td><td>First portals mapped</td><td class="st-build">Building</td><td>Log each agent workaround</td></tr>
+        <tr><td><span class="sw build"></span>Outcome data per portal</td><td>Every job logged end to end</td><td class="st-build">Building</td><td>Feed results into planning</td></tr>
+        <tr><td><span class="sw gap"></span>Link to our agent</td><td>Runs on temp connections</td><td class="st-gap">Gap</td><td>Move to a direct connection</td></tr>
+      </table>
+      <div style="display:flex;gap:24px" class="rise" data-x="1">
+        <div class="card" style="flex:1"><p class="lab mute">A free general agent would take</p><p class="small">General clicking and planning on any website; the models are rented anyway.</p></div>
+        <div class="card hi" style="flex:1"><p class="lab">We would still own</p><p class="small">Our browsing agent, which portal and fields to use, when to stop and ask, and a receipt people trust.</p></div>
+      </div>
+    </div>
+  </div>
+  <p class="src">Source: Saathi repository and job logs. Assumption: general agents will not carry per-portal knowledge for Indian services.</p>
+  <p class="pg"></p>
+  <aside class="notes">Panel question: a frontier lab ships this tomorrow, so what do you still own? Read the rings from the inside out. We built our own browsing agent, so the part that does the work is ours; only the language models are rented. The registry and the outcome data are still building. Say plainly that the open gap, the broken outer ring, is the temporary connection between our app and our agent.</aside>
+</section>
+
+<!-- 9 COST -->
+<section class="slide dark" id="cost">
+  <div class="top"><p class="eyebrow">Cost of autonomy · Cost vs value</p><div class="tracker"><p class="tk">Cost Structure + Revenue Streams</p><svg class="cv" data-on="co re"></svg></div></div>
+  <h2>Each finished task costs us ₹2.46</h2>
+  <div style="display:flex;gap:56px">
+    <div class="rise" style="width:600px;display:flex;flex-direction:column;gap:12px;--i:1">
+      <p class="lab">Cost of one finished task</p>
+      <p class="num" id="costnum">₹2.46</p>
+      <p class="small">Average across our tasks, at about 2 minutes a task</p>
+      <div class="kv"><p class="kk">1 · Planner</p><p class="kvv">LLM tokens</p></div>
+      <div class="kv"><p class="kk">2 · Executor</p><p class="kvv">Our own agent</p></div>
+      <div class="kv"><p class="kk">3 · Code gates</p><p class="kvv">₹0, plain code</p></div>
+      <div class="kv"><p class="kk">4 · Supervisor</p><p class="kvv">LLM tokens</p></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <svg id="costchart" aria-label="Rupees per task: CSC charge 20 to 60, our price 30, our cost 2.46, doubled 4.92"></svg>
+      <div class="slider"><label for="retry" class="lab">Try it · runs per task</label><input type="range" id="retry" min="1" max="4" step="1" value="2"><p class="kvv" id="retryv">2×</p></div>
+    </div>
+  </div>
+  <div class="shift"><p class="tag">Changes because it is agentic</p><div class="sc"><p class="lab mute">Cost before</p><p class="small">Mostly fixed: build once, serve each extra user at near-zero cost.</p></div><div class="sc"><p class="lab">Cost now</p><p class="small">Every task spends tokens, browser time and retries. We charge only for a finished task, so retries come out of our margin.</p></div></div>
+  <p class="src">Sources: Saathi task logs; CSC rates from state schedules.</p>
+  <p class="pg"></p>
+  <aside class="notes">Our logs put the average cost at about ₹2.46 a finished task, at roughly two minutes a task. The planner and supervisor spend tokens, the executor spends browser time, and the code gates cost nothing because they are plain code. On the chart: a CSC charges ₹20 to ₹60, we assume a ₹30 price, and our cost is a sliver at the left. Panel question: cost doubles on retry, so what happens to margin? It becomes ₹4.92, and we still keep about ₹25 of every ₹30, or 84%. Drag the slider to answer live: even at four runs a task we keep about ₹20, or 67%.</aside>
+</section>
+
+<!-- 10 MARKET -->
+<section class="slide" id="market">
+  <div class="top"><p class="eyebrow">Market · Size in tasks</p><div class="tracker"><p class="tk">Customer Segments</p><svg class="cv" data-on="cs"></svg></div></div>
+  <h2>We count the market in tasks a year, not in app users</h2>
+  <div style="display:flex;gap:64px;flex:1;align-items:center">
+    <div style="display:flex;flex-direction:column;gap:8px;align-items:center">
+      <svg id="zoom" aria-label="TAM, SAM and SOM drawn to scale"></svg>
+      <p class="small">Drawn to scale · click to zoom</p>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:16px" id="mkcards">
+      <div class="card mk rise" data-k="tam" style="--i:2"><div class="blh"><div class="mkrow"><p class="lab">TAM</p><p class="eqv">55.3 crore tasks a year</p></div><p class="small">₹1,660 crore a year</p></div><p class="small">Assisted digital tasks done at CSCs, FY 2021-22</p></div>
+      <div class="card mk rise" data-k="sam" style="--i:3"><div class="blh"><div class="mkrow"><p class="lab">SAM</p><p class="eqv">4.8 crore tasks a year</p></div><p class="small">₹143 crore a year</p></div><p class="small">Government (G2C) tasks, 10.9 crore × 43.6% whose mother tongue is Hindi</p></div>
+      <div class="card hi mk rise" data-k="som" style="--i:4"><div class="blh"><div class="mkrow"><p class="lab">SOM</p><p class="eqv">20 lakh tasks a year</p></div><p class="small">₹6 crore a year</p></div><p class="small">By year 3: 10,000 CSC partners (2% of the network) × ~200 government tasks each; about 16 of our agents in parallel</p><p class="daily">≈ 5,500 tasks a day · one every 16 seconds</p></div>
+    </div>
+  </div>
+  <p class="src">Sources: Lok Sabha (Dec 2022); The Pioneer (2022); Census 2011; csc.gov.in. Assumes ₹30 a task.</p>
+  <p class="pg"></p>
+  <aside class="notes">The circles are drawn to scale and zoom in on their own; click them to zoom again. TAM: a Lok Sabha reply says 55.3 crore assisted digital tasks went through CSCs in 2021-22; at ₹30 a task that is about ₹1,660 crore a year (states set ₹20 to ₹60 a task). SAM: the government tasks among them, about 10.9 crore, times the 43.6% of Indians whose mother tongue is Hindi: about 4.8 crore tasks, or ₹143 crore. SOM by year three: if 10,000 CSCs, 2% of the network, send us their roughly 200 government tasks a year each, that is 20 lakh tasks, ₹6 crore, about 4% of SAM, run by about 16 of our agents in parallel. Said simply: about 5,500 tasks a day, one every 16 seconds. Why tasks, not users: one person files several tasks a year, and we earn on each one.</aside>
+</section>
+
+<!-- 11 COMPETITION -->
+<section class="slide" id="competition">
+  <div class="top"><p class="eyebrow">Market · Competition and channels</p><div class="tracker"><p class="tk">Channels + Value Proposition</p><svg class="cv" data-on="ch vp"></svg></div></div>
+  <h2>No competitor owns the portal, the hand-off and the proof</h2>
+  <div style="display:flex;gap:56px;flex:1">
+    <svg id="map" aria-label="Positioning map of competitors"></svg>
+    <div style="flex:1;display:flex;flex-direction:column;gap:20px">
+      <div class="leg rise" style="--i:2">
+        <div class="lg"><i style="background:#B9A3E8"></i><b>General AI browser agents</b><p>Click any site; no Indian portal playbooks</p></div>
+        <div class="lg"><i style="background:#D3C8AF"></i><b>Agent frameworks</b><p>Building blocks for developers, not people</p></div>
+        <div class="lg"><i style="background:#7B63B5"></i><b>DigiLocker, UMANG</b><p>List services; the person still does the work</p></div>
+        <div class="lg"><i style="background:#9A4F00"></i><b>CSCs, local agents</b><p>Do the task in person, for a fee and a trip</p></div>
+        <div class="lg"><i style="background:#E9A23B"></i><b>Saathi</b><p>Done remotely, in the person’s words, with a receipt</p></div>
+      </div>
+      <div style="display:flex;gap:16px;margin-top:auto" class="rise" data-x="1">
+        <div class="card" style="flex:1;padding:16px 22px;gap:6px"><div class="blh"><p class="lab">Web chat</p><p class="agt">Live</p></div><p class="small">Open to guests</p></div>
+        <div class="card" style="flex:1.7;padding:16px 22px;gap:6px"><div class="blh"><p class="lab">CSC operators</p><p class="agt mute">To test</p></div><p class="small">5 lakh+ centres; we are their back office</p></div>
+      </div>
+    </div>
+  </div>
+  <p class="src">Positions are our view. Sources: public product pages; CSC count from csc.gov.in (over 5 lakh, 2025).</p>
+  <p class="pg"></p>
+  <aside class="notes">The map is our view of the field. Across: how well each player knows Indian government portals. Up: whether it actually finishes the task for the person. General agents can click any site but carry no portal playbooks; frameworks serve developers; DigiLocker and UMANG list services but the person still does the work; CSCs finish the task, but in person. Saathi sits top right: done remotely, with proof. Then channels: web chat is live, and the CSC network is both a competitor and the channel we most want to test.</aside>
+</section>
+
+<!-- 12 SO WHAT -->
+<section class="slide violet" id="sowhat">
+  <div class="top"><p class="eyebrow">So what · Risk and next test</p><div class="tracker"><p class="tk">Key Partners</p><svg class="cv" data-on="kp"></svg></div></div>
+  <h2>Biggest risk: every task depends on temp connections</h2>
+  <div style="display:flex;gap:24px;flex:1">
+    <div class="card rise" style="flex:1;--i:1">
+      <p class="lab">The risk</p>
+      <p class="body ink">If the temporary connection to our agent drops, Saathi completes nothing. One job runs at a time.</p>
+      <div style="margin-top:auto;display:flex;flex-direction:column;gap:10px;border-top:2px dashed var(--line);padding-top:18px">
+        <svg id="hours2" aria-label="About 6 of 24 hours lost"></svg>
+        <p class="num">~6 hours</p><p class="small">of stopped tasks on 1 December</p>
+      </div>
+    </div>
+    <div class="card rise" style="flex:1.3;--i:2">
+      <p class="lab">Next 30 days</p>
+      <p class="body ink">Run 50 real tasks on 3 portals with 20 real users, and test a direct, permanent link to our agent.</p>
+      <svg id="bullets" aria-label="Where we are against the 30-day targets"></svg>
+      <div class="kv" style="margin-top:auto"><p class="kk" style="width:140px">If not</p><p class="small">Move the agent to a permanent connection before adding users</p></div>
+    </div>
+  </div>
+  <p class="pull">Built for the person who would otherwise hand a stranger their OTP.</p>
+  <p class="src">Source: Saathi job logs, 1 December 2026.</p>
+  <p class="pg"></p>
+  <aside class="notes">One risk, said plainly: the agent is ours, but every task reaches it over a temporary connection, and we have already seen that connection fail. Then the experiment: our first five tasks all finished, so next we go to 50 tasks with 20 users and test a direct, permanent link. The bars show where we are against each target; the decision rule is go if at least 90% finish and cost stays under ₹5. Read the last line, then move to the receipt.</aside>
+</section>
+
+<!-- 14 RECEIPT -->
+<section class="slide dark" id="receipt">
+  <div class="top"><p class="eyebrow">Summary · The whole pitch</p></div>
+  <div style="display:flex;gap:96px;align-items:center;flex:1">
+    <div style="flex:1;display:flex;flex-direction:column;gap:24px">
+      <h2>Everything we showed, on one receipt</h2>
+      <p class="pull">Saathi finishes the task. We are paid only when it does.</p>
+    </div>
+    <div class="rcpt">
+      <p class="rh">Saathi · साथी</p>
+      <p class="rsub">Task receipt · 3 Dec 2026</p>
+      <div class="rr" style="--r:0"><p>Request</p><p>Is Saathi a business?</p></div>
+      <div class="rr" style="--r:1"><p>Tasks completed</p><p>5 of 5</p></div>
+      <div class="rr" style="--r:2"><p>Cost per task</p><p>₹2.46</p></div>
+      <div class="rr" style="--r:3"><p>Price per task</p><p>₹30, assumed</p></div>
+      <div class="rr" style="--r:4"><p>Margin, retries doubled</p><p>₹25 · 84%</p></div>
+      <div class="rr" style="--r:5"><p>Market, year 3</p><p>20 lakh tasks · ₹6 cr</p></div>
+      <div class="rr" style="--r:6"><p>Biggest risk</p><p>Temp connections</p></div>
+      <div class="rr" style="--r:7"><p>Next 30 days</p><p>50 tasks · 20 users</p></div>
+      <p class="rstamp">Completed</p>
+    </div>
+  </div>
+  <p class="pg"></p>
+  <aside class="notes">Let the receipt print, then read it top to bottom in one breath: five of five tasks done, ₹2.46 to run one, ₹30 assumed price, margin that survives retries, a market counted in tasks, one named risk and the next test. Stop on the stamp and take questions. Press Q, or the Q&amp;A button, for backup answers.</aside>
+</section>
+
+<!-- BACKUP Q1 -->
+<section class="slide backup" id="qa1">
+  <div class="top"><p class="eyebrow">Backup · Q&amp;A 1 of 4</p></div>
+  <h2>“What if a portal changes its layout?”</h2>
+  <div class="qa">
+    <div class="card"><p class="lab">What does the work</p><p class="body ink">Our own browsing agent works the official site; the planner picks it from our portal registry.</p></div>
+    <div class="card"><p class="lab">How we catch a break</p><p class="body ink">The supervisor checks every result and sends screenshots, so a broken flow shows up as a failed task, not a wrong answer.</p></div>
+    <div class="card hi"><p class="lab">Who pays for it</p><p class="body ink">We charge only for a finished task, so a failure costs us, not the person. Each workaround goes into the registry.</p></div>
+  </div>
+  <p class="src">Source: Saathi repository.</p>
+  <p class="pg"></p>
+  <aside class="notes">Answer in three beats: our agent does the work, the supervisor catches a break, and a failure is our cost, not the person’s. Press Q to return to the main deck.</aside>
+</section>
+
+<!-- BACKUP Q2 -->
+<section class="slide backup" id="qa2">
+  <div class="top"><p class="eyebrow">Backup · Q&amp;A 2 of 4</p></div>
+  <h2>“Does an AI ever see my OTP?”</h2>
+  <div class="qa">
+    <div class="card hi"><p class="lab">No</p><p class="body ink">Code gates, plain code and not a language model, ask for the OTP or consent and pass it to the site.</p></div>
+    <div class="card"><p class="lab">Where we work</p><p class="body ink">Only official .gov.in sites.</p></div>
+    <div class="card"><p class="lab">What is next</p><p class="body ink">We plan to publish the hand-off test suite so anyone can check it.</p></div>
+  </div>
+  <p class="src">Source: Saathi repository.</p>
+  <p class="pg"></p>
+  <aside class="notes">Say no first, then why: the OTP step is plain code, so no model ever sees it. Press Q to return to the main deck.</aside>
+</section>
+
+<!-- BACKUP Q3 -->
+<section class="slide backup" id="qa3">
+  <div class="top"><p class="eyebrow">Backup · Q&amp;A 3 of 4</p></div>
+  <h2>“Why ₹30 a task?”</h2>
+  <div class="qa">
+    <div class="card"><p class="lab">What people pay today</p><p class="body ink">A CSC charges ₹20 to ₹60 a task, set by each state, plus a trip.</p></div>
+    <div class="card"><p class="lab">Our cost</p><p class="body ink">₹2.46 a finished task. Even if retries double it, we keep about ₹25 of ₹30.</p></div>
+    <div class="card hi"><p class="lab">The honest gap</p><p class="body ink">The price is assumed. Willingness to pay scores 2 of 5; pricing is our next test.</p></div>
+  </div>
+  <p class="src">Sources: Saathi task logs; CSC rates from state schedules.</p>
+  <p class="pg"></p>
+  <aside class="notes">Be plain that ₹30 is an assumption inside the CSC range, and that testing price is next. Press Q to return to the main deck.</aside>
+</section>
+
+<!-- BACKUP Q4 -->
+<section class="slide backup" id="qa4">
+  <div class="top"><p class="eyebrow">Backup · Q&amp;A 4 of 4</p></div>
+  <h2>“What if the connection bridge fails?”</h2>
+  <div class="qa">
+    <div class="card"><p class="lab">It already happened</p><p class="body ink">On 1 December our connection bridge dropped; about 6 of 24 hours of tasks stopped.</p></div>
+    <div class="card"><p class="lab">Next 30 days</p><p class="body ink">We test a direct, permanent link to our agent.</p></div>
+    <div class="card hi"><p class="lab">Our rule</p><p class="body ink">If the direct link is not ready, we move the agent to a permanent connection before adding users.</p></div>
+  </div>
+  <p class="src">Source: Saathi job logs, 1 December 2026.</p>
+  <p class="pg"></p>
+  <aside class="notes">Own it: it happened, here is the fix we are testing, and here is the rule if it is not ready. Press Q to return to the main deck.</aside>
+</section>
+
+</div></div>
+
+<div id="ui"><div id="bar"><i></i></div>
+  <div id="ctrl"><button id="prev" aria-label="Previous slide">‹</button><span id="count">1 / 12</span><button id="next" aria-label="Next slide">›</button><button id="nbtn" aria-label="Toggle speaker notes">Notes</button><button id="qbtn" aria-label="Backup Q&amp;A slides">Q&amp;A</button><button id="fbtn" aria-label="Full screen">⛶</button></div>
+</div>
+<div id="notes" hidden><p></p></div>
+
+<script>
+(function(){
+const qs=new URLSearchParams(location.search);
+const STATIC=qs.has('static');
+let printing=false;
+const still=()=>STATIC||printing;
+if(STATIC) document.body.classList.add('static');
+const stage=document.getElementById('stage');
+const slides=[...document.querySelectorAll('.slide')];
+const MAIN=slides.filter(s=>!s.classList.contains('backup')).length;let ret=0;
+let cur=0, cleanups=[];
+function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080);stage.style.transform='scale('+s+')';}
+addEventListener('resize',fit);fit();
+function cleanup(){cleanups.forEach(f=>{try{f()}catch(e){}});cleanups=[];}
+function addTimer(fn){if(still())return null;const t=d3.timer(fn);cleanups.push(()=>t.stop());return t;}
+const T=(sel,delay,dur,ease)=>still()?sel:sel.transition().delay(delay).duration(dur).ease(ease||d3.easeCubicOut);
+const C={paper:'#F3EEE3',paper2:'#E6DECB',receipt:'#FBF8F1',ink:'#1F1B2E',ink2:'#2B2640',soft:'#4F4A5E',softd:'#CBC4D9',stamp:'#5B3E96',stampd:'#B9A3E8',saffron:'#E9A23B',line:'#D3C8AF',lined:'#463F5E',violetd:'#7B63B5',rust:'#9A4F00'};
+
+/* mini canvas trackers */
+const CV={kp:[0,0,2,2],ka:[2,0,2,1],kr:[2,1,2,1],vp:[4,0,2,2],cr:[6,0,2,1],ch:[6,1,2,1],cs:[8,0,2,2],co:[0,2,5,1],re:[5,2,5,1]};
+const RY=[0,23,46],RH=[20,20,16];
+d3.selectAll('svg.cv').each(function(){const on=(this.dataset.on||'').split(' ');
+  d3.select(this).attr('width',167).attr('height',62).attr('aria-hidden','true').selectAll('rect').data(Object.entries(CV)).join('rect')
+  .attr('x',d=>d[1][0]*17).attr('y',d=>RY[d[1][1]]).attr('width',d=>d[1][2]*17-3)
+  .attr('height',d=>d[1][3]===2?RH[d[1][1]]+3+RH[d[1][1]+1]:RH[d[1][1]]).attr('rx',2).attr('class',d=>on.includes(d[0])?'on':null);});
+slides.forEach((s,i)=>{const p=s.querySelector('.pg');if(p)p.textContent=i<MAIN?i+1:'Q'+(i-MAIN+1);});
+
+/* shared: 24-hour bar */
+function hours(id,w,dark){const svg=d3.select(id);svg.selectAll('*').remove();const n=24,g=4,sw=(w-(n-1)*g)/n,h=34;
+  svg.attr('width',w).attr('height',h);
+  const r=svg.selectAll('rect').data(d3.range(n)).join('rect').attr('x',i=>i*(sw+g)).attr('y',0).attr('width',sw).attr('height',h).attr('rx',4).attr('fill',dark?C.lined:C.paper2);
+  T(r,i=>300+i*45,300).attr('fill',i=>i<6?C.rust:(dark?C.lined:C.line));}
+
+const B={};
+
+/* 1 cover: dot field */
+B.cover=()=>{const svg=d3.select('#dots');svg.selectAll('*').remove();svg.attr('width',1920).attr('height',1080);
+  const pts=[];for(let y=36;y<1080;y+=48)for(let x=36;x<1920;x+=48)pts.push({x,y});
+  const c=svg.selectAll('circle').data(pts).join('circle').attr('cx',d=>d.x).attr('cy',d=>d.y).attr('r',2.2).attr('fill',C.lined);
+  if(!still()){c.attr('opacity',0).transition().delay(d=>(d.x+(1080-d.y))*0.45).duration(700).attr('opacity',0.9);}
+};
+
+/* 2 problem: loop + waffles */
+B.problem=()=>{const svg=d3.select('#loop');svg.selectAll('*').remove();
+  const W=1000,H=490,cx=500,cy=245,R=190;svg.attr('width',W).attr('height',H);
+  const steps=[['Find the right','portal'],['Read English and','official terms'],['Register, then','clear a captcha'],['Enter the OTP','before it expires'],['Fill a long form,','upload documents'],['Timeout:','start again']];
+  const ang=i=>(-90+i*60)*Math.PI/180;
+  const pts=steps.map((t,i)=>({t,i,x:cx+R*Math.cos(ang(i)),y:cy+R*Math.sin(ang(i)),c:Math.cos(ang(i))}));
+  svg.append('circle').attr('class','ring').attr('cx',cx).attr('cy',cy).attr('r',R);
+  const arc=d3.arc().innerRadius(R-3).outerRadius(R+3);
+  const prog=svg.append('path').attr('transform','translate('+cx+','+cy+')').attr('fill',C.stamp);
+  svg.append('text').attr('class','cbig').attr('x',cx).attr('y',cy-4).attr('text-anchor','middle').text('6 steps');
+  svg.append('text').attr('class','csm').attr('x',cx).attr('y',cy+32).attr('text-anchor','middle').text('one slip: back to 1');
+  const lab=svg.selectAll('text.lbl').data(pts).join('text').attr('class',d=>'lbl'+(d.i===5?' fail':''))
+    .attr('text-anchor',d=>Math.abs(d.c)<0.01||d.c>0?'start':'end').attr('x',d=>Math.abs(d.c)<0.01||d.c>0?d.x+44:d.x-44).attr('y',d=>d.y-6);
+  lab.selectAll('tspan').data(d=>d.t.map(s=>({s,x:Math.abs(d.c)<0.01||d.c>0?d.x+44:d.x-44}))).join('tspan').attr('x',d=>d.x).attr('dy',(d,i)=>i?28:0).text(d=>d.s);
+  const g=svg.selectAll('g.node').data(pts).join('g').attr('class','node').attr('transform',d=>'translate('+d.x+','+d.y+')');
+  g.append('circle').attr('r',26);g.append('text').attr('text-anchor','middle').attr('dy','0.35em').text(d=>d.i+1);
+  const dot=svg.append('circle').attr('r',11).attr('fill',C.saffron).attr('stroke',C.ink).attr('stroke-width',3);
+  const period=7800,pA=document.getElementById('pAtt'),pM=document.getElementById('pMin');
+  function frame(el){const p=(el%period)/period;pA.textContent=Math.min(99,Math.floor(el/period)+1);pM.textContent=Math.floor(el/period*16)+' min';const a=-Math.PI/2+p*2*Math.PI;
+    dot.attr('cx',cx+R*Math.cos(a)).attr('cy',cy+R*Math.sin(a));prog.attr('d',arc({startAngle:0,endAngle:p*2*Math.PI}));
+    const reached=Math.floor(p*6+1e-6);g.classed('hit',d=>d.i<=reached&&d.i<5).classed('bad',d=>d.i===5&&reached===5);}
+  if(still()){frame(period*0.92);pA.textContent='3';pM.textContent='47 min';}else addTimer(frame);
+};
+function waffle(id,filled,col){const n=10,c=20,g=4,svg=d3.select(id);svg.selectAll('*').remove();const S=n*c+(n-1)*g;svg.attr('width',S).attr('height',S);
+  const cells=d3.range(100).map(i=>({i,x:(i%10)*(c+g),y:Math.floor(i/10)*(c+g),on:i<filled}));
+  const r=svg.selectAll('rect').data(cells).join('rect').attr('x',d=>d.x).attr('y',d=>d.y).attr('width',c).attr('height',c).attr('rx',4).attr('fill',C.paper2);
+  T(r,d=>500+d.i*14,260).attr('fill',d=>d.on?col:C.paper2);}
+
+/* 3 solution: typing request + arrows draw */
+B.solution=s=>{const ask=s.querySelector('#ask'),full=ask.dataset.text;ask.textContent=full;ask.classList.remove('typing');ask.style.minHeight='';
+  if(!still()){ask.style.minHeight=ask.offsetHeight+'px';ask.textContent='';ask.classList.add('typing');
+    addTimer(el=>{const n=Math.max(0,Math.min(full.length,Math.floor((el-500)/42)));if(ask.textContent.length!==n)ask.textContent=full.slice(0,n);if(n===full.length&&el>3200)ask.classList.remove('typing');});}
+d3.select(s).selectAll('svg.arr').each(function(d,i){const svg=d3.select(this);svg.selectAll('*').remove();svg.attr('width',40).attr('height',24);
+  const p=svg.append('path').attr('d','M3 12 H33 M24 4 L34 12 L24 20').attr('fill','none').attr('stroke',C.stamp).attr('stroke-width',4).attr('stroke-linecap','round').attr('stroke-linejoin','round');
+  if(!still()){const L=p.node().getTotalLength();p.attr('stroke-dasharray',L).attr('stroke-dashoffset',L).transition().delay(330+i*220).duration(380).attr('stroke-dashoffset',0);}});};
+
+/* demo video */
+B.demo=()=>{const v=document.getElementById('demovid'),f=document.getElementById('vframe');const miss=()=>f.classList.add('novid');
+  if(v.error||v.networkState===3)miss();v.onerror=miss;
+  if(still())return;try{v.currentTime=0;}catch(e){}v.muted=false;const pr=v.play();if(pr&&pr.catch)pr.catch(()=>{v.muted=true;v.play().catch(()=>{});});cleanups.push(()=>v.pause());};
+
+/* 4 canvas */
+const BMC=[
+ {k:'kp',t:'Key Partners',ag:1,x:'Gemini and Bedrock for models; AWS.',s:'At risk',c:'risk'},
+ {k:'ka',t:'Key Activities',x:'Plan, run the portal, relay OTP and consent, verify, prove',s:'Shown live',c:'ok'},
+ {k:'kr',t:'Key Resources',x:'Our browsing agent, portal registry, hand-off code, job logs',s:'Building',c:''},
+ {k:'vp',t:'Value Proposition',ag:1,x:'A finished government task with a stamped receipt, asked for in the person’s own language',s:'Shown live',c:'ok'},
+ {k:'cr',t:'Customer Relationships',x:'Asks only when the site needs them',s:'Testing',c:''},
+ {k:'ch',t:'Channels',x:'Web chat open to guests; CSC operators',s:'Web live, CSC to test',c:''},
+ {k:'cs',t:'Customer Segments',x:'Hindi and Hinglish speakers, first-time internet users and older people who pay agents today',s:'5 users so far',c:''},
+ {k:'co',t:'Cost Structure',ag:1,x:'About ₹2.46 a task in tokens and browser time',s:'Measured',c:'ok'},
+ {k:'re',t:'Revenue Streams',x:'Fee per finished task, ₹30 assumed; CSC revenue share to test',s:'Assumed',c:''}];
+B.bmc=()=>{const g=d3.select('#bmcgrid');g.selectAll('*').remove();
+  const b=g.selectAll('div.blk').data(BMC).join('div').attr('class',d=>'blk g-'+d.k+(d.ag?' ag':''));
+  const h=b.append('div').attr('class','blh');h.append('p').attr('class','bl').text(d=>d.t);h.filter(d=>d.ag).append('p').attr('class','agt').text('Agentic shift');
+  b.append('p').attr('class','small').text(d=>d.x);b.append('p').attr('class',d=>'stt '+d.c).text(d=>d.s);
+  const ms=d3.select('#msegs');ms.selectAll('*').remove();ms.attr('width',310).attr('height',20);
+  const mcol=d=>d.c==='ok'?C.stamp:d.c==='risk'?C.rust:C.paper2,mc=document.getElementById('mcount'),nOk=BMC.filter(d=>d.c==='ok').length;
+  const seg=ms.selectAll('rect').data(BMC).join('rect').attr('x',(d,i)=>i*35).attr('width',30).attr('height',20).attr('rx',4).attr('stroke',C.line).attr('stroke-width',2);
+  if(still()){seg.attr('fill',mcol);mc.textContent=nOk;}
+  else{let n=0;mc.textContent=0;seg.attr('fill',C.receipt).transition().delay((d,i)=>400+i*90).duration(300).attr('fill',mcol).on('start',d=>{if(d.c==='ok')mc.textContent=++n;});}
+  if(!still()){b.style('opacity',0).style('transform','translateY(18px)').transition().delay((d,i)=>150+i*90).duration(500).style('opacity',1).style('transform','translateY(0px)').on('end',function(){d3.select(this).style('transform',null);});}
+};
+
+/* 5 agents: flow with moving particles */
+B.agents=()=>{const box=d3.select('#flow');box.selectAll('*').remove();
+  const W=1664,H=250,top=40,ch=200,endW=130,gap=56,cw=(W-2*endW-5*gap)/4;
+  const N=[{end:1,w:endW,lab:'In',txt:'The person’s words'},{w:cw,lab:'1 · Planner',role:'LLM',txt:'Picks the site from our registry'},
+   {w:cw,lab:'2 · Executor',role:'Our own agent',txt:'Works the official .gov.in site'},{w:cw,hi:1,lab:'3 · Code gates',role:'Code, not an LLM',txt:'Asks for OTP or consent; no LLM sees it'},
+   {w:cw,lab:'4 · Supervisor',role:'LLM',txt:'Checks the result, sends screenshots'},{end:1,w:endW,lab:'Out',txt:'Receipt and proof'}];
+  let x=0;N.forEach(n=>{n.x=x;x+=n.w+gap;});
+  const svg=box.append('svg').attr('width',W).attr('height',H).style('position','absolute').style('left',0).style('top',0);
+  const defs=svg.append('defs');
+  [['s',C.stamp],['r',C.rust]].forEach(([k,c])=>defs.append('marker').attr('id','ah'+k).attr('viewBox','0 0 10 10').attr('refX',8).attr('refY',5).attr('markerWidth',6).attr('markerHeight',6).attr('orient','auto').append('path').attr('d','M0 0 L10 5 L0 10 z').attr('fill',c));
+  const cy=top+ch/2,R=i=>N[i].x+N[i].w,L=i=>N[i].x;
+  const links=[
+   {d:'M'+(R(0)+4)+' '+cy+' L'+(L(1)-6)+' '+cy,c:C.stamp},
+   {d:'M'+(R(1)+4)+' '+cy+' L'+(L(2)-6)+' '+cy,c:C.rust,weak:1},
+   {d:'M'+(R(2)+2)+' '+(cy-45)+' C'+(R(2)+34)+' '+(cy-80)+' '+(L(3)-34)+' '+(cy-80)+' '+(L(3)-6)+' '+(cy-45),c:C.stamp},
+   {d:'M'+(L(3)-2)+' '+(cy+45)+' C'+(L(3)-34)+' '+(cy+80)+' '+(R(2)+34)+' '+(cy+80)+' '+(R(2)+6)+' '+(cy+45),c:C.stamp},
+   {d:'M'+(R(3)+4)+' '+cy+' L'+(L(4)-6)+' '+cy,c:C.stamp},
+   {d:'M'+(R(4)+4)+' '+cy+' L'+(L(5)-6)+' '+cy,c:C.stamp}];
+  const lp=svg.selectAll('path.lk').data(links).join('path').attr('class','lk').attr('d',d=>d.d).attr('fill','none').attr('stroke',d=>d.c).attr('stroke-width',4)
+    .attr('stroke-dasharray',d=>d.weak?'8 7':null).attr('marker-end',d=>d.weak?'url(#ahr)':'url(#ahs)');
+  svg.append('text').attr('class','wl').attr('x',(R(1)+L(2))/2).attr('y',top-12).attr('text-anchor','middle').text('Connection Bridge');
+  if(!still()){lp.attr('opacity',0).transition().delay((d,i)=>700+i*150).duration(400).attr('opacity',1);}
+  const nodes=box.selectAll('div.nodecard').data(N).join('div').attr('class',d=>'nodecard'+(d.end?' end':'')+(d.hi?' hi':''))
+    .style('left',d=>d.x+'px').style('top',top+'px').style('width',d=>d.w+'px').style('height',ch+'px');
+  nodes.append('p').attr('class','lab').text(d=>d.lab);nodes.filter(d=>d.role).append('p').attr('class','role').text(d=>d.role);
+  nodes.append('p').attr('class',d=>'small'+(d.end?' ink':'')).text(d=>d.txt);
+  if(!still()){nodes.style('opacity',0).style('transform','translateY(16px)').transition().delay((d,i)=>120+i*110).duration(450).style('opacity',1).style('transform','translateY(0px)');}
+  const parts=links.map((l,i)=>({path:lp.nodes()[i],len:lp.nodes()[i].getTotalLength(),off:i*0.17,weak:l.weak}));
+  const pc=svg.selectAll('circle.pt').data(parts).join('circle').attr('class','pt').attr('r',6).attr('fill',d=>d.weak?C.rust:C.saffron).attr('stroke',C.ink).attr('stroke-width',2).attr('opacity',0);
+  addTimer(el=>{if(el<1500)return;pc.each(function(d){const p=((el/1500)+d.off)%1;const pt=d.path.getPointAtLength(p*d.len);
+    d3.select(this).attr('cx',pt.x).attr('cy',pt.y).attr('opacity',d.weak&&Math.floor(el/1500+d.off)%3===2?Math.max(0,1-p*2.2):1);});});
+  hours('#hours1',1600,false);
+};
+
+/* 6 interviews: five people */
+B.interviews=()=>{const svg=d3.select('#people');svg.selectAll('*').remove();const W=1180,H=250;svg.attr('width',W).attr('height',H);
+  const P=[0,1,2].map(()=>({t:'Challan status',c:C.stamp})).concat([3,4].map(()=>({t:'Ration card status',c:C.saffron})));
+  const g=svg.selectAll('g.p').data(P).join('g').attr('class','p').attr('transform',(d,i)=>'translate('+(118+i*236)+',0)');
+  g.append('circle').attr('cy',54).attr('r',34).attr('fill',d=>d.c);
+  g.append('path').attr('d','M-60 160 C-60 108 -32 100 0 100 C32 100 60 108 60 160 Z').attr('fill',d=>d.c);
+  g.append('text').attr('class','plab').attr('y',200).attr('text-anchor','middle').text(d=>d.t);
+  g.append('text').attr('class','pdone').attr('y',234).attr('text-anchor','middle').text('COMPLETED');
+  const bd=g.append('g').attr('class','badge').attr('transform','translate(46,28)');
+  bd.append('circle').attr('r',22).attr('fill',C.ink);
+  bd.append('path').attr('d','M-10 0 L-3 8 L11 -8').attr('fill','none').attr('stroke',C.paper).attr('stroke-width',4).attr('stroke-linecap','round').attr('stroke-linejoin','round');
+  if(!still()){g.attr('opacity',0).transition().delay((d,i)=>250+i*160).duration(450).attr('opacity',1);
+    bd.attr('transform','translate(46,28) scale(0)').transition().delay((d,i)=>1150+i*230).duration(380).ease(d3.easeBackOut).attr('transform','translate(46,28) scale(1)');}
+};
+
+/* 7 autonomy: matrix + scorecard */
+B.autonomy=()=>{const svg=d3.select('#matrix');svg.selectAll('*').remove();const W=860,H=430,x0=56,pw=W-x0,ph=380,qw=pw/2,qh=ph/2;svg.attr('width',W).attr('height',H);
+  const Q=[{x:0,y:0,t:['Agent acts,','person approves'],sub:'HIGH STAKES · EFFORT',hi:1},{x:1,y:0,t:['Person decides'],sub:'HIGH STAKES · JUDGMENT'},
+           {x:0,y:1,t:['Agent acts alone'],sub:'LOW STAKES · EFFORT'},{x:1,y:1,t:['Agent suggests'],sub:'LOW STAKES · JUDGMENT'}];
+  const q=svg.selectAll('g.q').data(Q).join('g').attr('class',d=>'q'+(d.hi?' hi':'')).attr('transform',d=>'translate('+(x0+d.x*qw)+','+(d.y*qh)+')');
+  q.append('rect').attr('x',d=>d.x?4:0).attr('y',d=>d.y?4:0).attr('width',qw-4).attr('height',qh-4).attr('rx',8);
+  q.append('text').attr('class','qsub').attr('x',d=>d.x?28:24).attr('y',d=>d.y?42:38).text(d=>d.sub);
+  q.append('text').attr('class','qt').attr('y',d=>d.y?86:82).selectAll('tspan').data(d=>d.t.map(s=>({s,x:d.x?28:24}))).join('tspan').attr('x',d=>d.x).attr('dy',(d,i)=>i?38:0).text(d=>d.s);
+  svg.append('text').attr('class','ax').attr('transform','translate(26,'+(ph/2)+') rotate(-90)').attr('text-anchor','middle').text('Stakes of a wrong action →');
+  svg.append('text').attr('class','ax').attr('x',x0).attr('y',ph+40).text('← Effort-heavy');
+  svg.append('text').attr('class','ax').attr('x',W).attr('y',ph+40).attr('text-anchor','end').text('Judgment-heavy →');
+  const core=svg.append('g').attr('transform','translate('+(x0+40)+','+(qh-44)+')');
+  core.append('circle').attr('r',16).attr('fill',C.ink);
+  svg.append('text').attr('class','dl').attr('x',x0+68).attr('y',qh-36).text('Filing on a portal: our core task');
+  const dots=svg.selectAll('circle.iv').data(d3.range(5)).join('circle').attr('class','iv').attr('cx',i=>x0+40+i*40).attr('cy',qh+132).attr('r',14).attr('fill',C.stamp);
+  svg.append('text').attr('class','dl').attr('x',x0+250).attr('y',qh+140).text('5 interview tasks');
+  if(!still()){q.attr('opacity',0).transition().delay((d,i)=>150+i*120).duration(450).attr('opacity',1);
+    core.attr('opacity',0).transition().delay(800).duration(400).attr('opacity',1);
+    dots.attr('r',0).transition().delay(i=>1000+i*140).duration(380).ease(d3.easeBackOut).attr('r',14);}
+  const P=[['Comes up often',4,'All 5 had a status task'],['Hurts when it does',3,'Not measured yet'],['Today’s fix is costly',4,'CSC fee ₹20–60 + a trip'],['Solves it end to end',5,'5 of 5 tasks completed'],['People would pay',2,'Price not tested yet']];
+  const box=d3.select('#psf');box.selectAll('*').remove();
+  const r=box.selectAll('div.psr').data(P).join('div').attr('class','psr');
+  r.append('p').attr('class','psl').text(d=>d[0]);const f=r.append('div').attr('class','pbar').append('i');
+  r.append('p').attr('class','psv').text(d=>d[1]+'/5');r.append('p').attr('class','pse').text(d=>d[2]);
+  if(still())f.style('width',d=>d[1]*20+'%');else f.style('width','0%').transition().delay((d,i)=>400+i*130).duration(700).style('width',d=>d[1]*20+'%');
+  const t=box.append('div').attr('class','ptot');t.append('p').attr('class','num').text('18/25');t.append('p').attr('class','small').text('Total · next test: price');
+};
+
+/* 8 defence: moat rings */
+B.defence=()=>{const svg=d3.select('#rings');svg.selectAll('*').remove();const S=440,c=220;svg.attr('width',S).attr('height',S);
+  const R=[{r:78,st:'have'},{r:112,st:'have'},{r:146,st:'build'},{r:180,st:'build'},{r:207,st:'gap'}];
+  R.forEach(d=>{d.a0=d.st==='gap'?0.55:0;d.a1=d.st==='gap'?2*Math.PI-0.55:2*Math.PI;});
+  const col={have:C.stamp,build:C.stampd,gap:C.rust};
+  const g=svg.append('g').attr('transform','translate('+c+','+c+')');
+  const arc=d3.arc().innerRadius(d=>d.r-11).outerRadius(d=>d.r+11).cornerRadius(5);
+  const p=g.selectAll('path').data(R).join('path').attr('fill',d=>col[d.st]);
+  if(still())p.attr('d',d=>arc({...d,startAngle:d.a0,endAngle:d.a1}));
+  else p.attr('d',d=>arc({...d,startAngle:d.a0,endAngle:d.a0})).transition().delay((d,i)=>200+i*220).duration(800).ease(d3.easeCubicInOut)
+     .attrTween('d',d=>{const i=d3.interpolate(d.a0,d.a1);return t=>arc({...d,startAngle:d.a0,endAngle:i(t)});});
+  g.append('circle').attr('class','core').attr('r',54);
+  g.append('text').attr('class','coret').attr('text-anchor','middle').attr('dy','0.35em').text('Saathi');
+  g.append('text').attr('x',0).attr('y',-207).attr('dy','0.35em').attr('text-anchor','middle').attr('font-family','JetBrains Mono, monospace').attr('font-weight',700).attr('font-size',24).attr('fill',C.rust).text('GAP');
+};
+
+/* 9 cost chart */
+B.cost=()=>{const svg=d3.select('#costchart');svg.selectAll('*').remove();const W=960,H=380;svg.attr('width',W).attr('height',H);
+  const x=d3.scaleLinear([0,60],[330,930]);
+  const rows=[{l:'What a CSC charges today',a:20,b:60,c:C.lined,v:'₹20–60',stroke:C.softd},{l:'Saathi price (assumed)',a:0,b:30,c:C.saffron,v:'₹30'},
+              {l:'Our cost per task',a:0,b:2.46,c:C.paper,v:'₹2.46'},{l:'If retries double',a:0,b:4.92,c:C.stampd,v:'₹4.92'}];
+  const y=i=>6+i*62,bh=38;
+  svg.selectAll('text.cl').data(rows).join('text').attr('class','cl').attr('x',305).attr('y',(d,i)=>y(i)+bh/2+8).attr('text-anchor','end').text(d=>d.l);
+  const bars=svg.selectAll('rect.b').data(rows).join('rect').attr('class','b').attr('x',d=>x(d.a)).attr('y',(d,i)=>y(i)).attr('height',bh).attr('rx',6)
+    .attr('fill',d=>d.c).attr('stroke',d=>d.stroke||null).attr('stroke-width',2).attr('width',0);
+  T(bars,(d,i)=>300+i*200,800).attr('width',d=>x(d.b)-x(d.a));
+  const vals=svg.selectAll('text.cvv').data(rows).join('text').attr('class','cvv').attr('x',d=>Math.min(x(d.b)+12,W-110)).attr('y',(d,i)=>y(i)+bh/2+11).text(d=>d.v);
+  if(rows[0]) vals.filter((d,i)=>i===0).attr('x',x(40)).attr('text-anchor','middle');
+  if(!still())vals.attr('opacity',0).transition().delay((d,i)=>900+i*200).duration(400).attr('opacity',1);
+  const by=268,xa=x(4.92),xb=x(30);
+  const br=svg.append('g').attr('class','brk');
+  br.append('line').attr('x1',xa).attr('x2',xa).attr('y1',y(3)+bh).attr('y2',by).attr('stroke',C.saffron).attr('stroke-dasharray','5 5').attr('stroke-width',2);
+  br.append('line').attr('x1',xb).attr('x2',xb).attr('y1',y(1)+bh).attr('y2',by).attr('stroke',C.saffron).attr('stroke-dasharray','5 5').attr('stroke-width',2);
+  br.append('path').attr('d','M'+xa+' '+(by-10)+' V'+by+' H'+xb+' V'+(by-10)).attr('fill','none').attr('stroke',C.saffron).attr('stroke-width',3);
+  br.append('text').attr('class','mg').attr('x',(xa+xb)/2).attr('y',by+38).attr('text-anchor','middle').text('₹25 margin per task · 84%');
+  if(!still())br.attr('opacity',0).transition().delay(1900).duration(500).attr('opacity',1);
+  const ax=svg.append('g').attr('class','tick-axis').attr('transform','translate(0,'+(H-36)+')').call(d3.axisBottom(x).tickValues([0,10,20,30,40,50,60]).tickFormat(d=>'₹'+d).tickSize(8));
+  ax.selectAll('.tick').attr('class','tick');ax.select('.domain').attr('class','domain');
+  const lab3=svg.selectAll('text.cl').filter((d,i)=>i===3),bar3=bars.filter((d,i)=>i===3),val3=vals.filter((d,i)=>i===3);
+  const brL=br.select('line'),brP=br.select('path'),brT=br.select('text'),rv=document.getElementById('retryv'),sl=document.getElementById('retry');
+  function setN(n){const c=2.46*n,m=30-c,xn=x(c);
+    lab3.text(n===1?'One run, no retries':'If each task runs '+n+'×');
+    bar3.interrupt().transition().duration(350).attr('width',xn-x(0));
+    val3.interrupt().attr('opacity',1).text('₹'+c.toFixed(2)).transition().duration(350).attr('x',Math.min(xn+12,W-110));
+    brL.transition().duration(350).attr('x1',xn).attr('x2',xn);
+    brP.transition().duration(350).attr('d','M'+xn+' '+(by-10)+' V'+by+' H'+xb+' V'+(by-10));
+    brT.text('₹'+Math.round(m)+' margin per task · '+Math.round(m/30*100)+'%').transition().duration(350).attr('x',(xn+xb)/2);
+    rv.textContent=n+'×';}
+  sl.value=2;rv.textContent='2×';sl.oninput=()=>{br.interrupt().attr('opacity',1);setN(+sl.value);};
+};
+
+/* 10 market: zoom to scale */
+B.market=()=>{const svg=d3.select('#zoom');svg.selectAll('*').interrupt();svg.interrupt('z');svg.selectAll('*').remove();
+  const W=430,H=430,RT=196,rs=RT*Math.sqrt(4.8/55.3),ro=RT*Math.sqrt(0.2/55.3);svg.attr('width',W).attr('height',H);
+  const D=[{k:'tam',r:RT,cy:0,fill:C.paper2,name:'TAM',val:'55.3 crore'},{k:'sam',r:rs,cy:RT-rs,fill:C.line,name:'SAM',val:'4.8 crore'},{k:'som',r:ro,cy:RT-ro,fill:C.stamp,name:'SOM',val:'20 lakh',dark:1}];
+  const V={tam:[0,0,RT*2.18],sam:[0,RT-rs,rs*2.5],som:[0,RT-ro,ro*2.9]};
+  svg.append('rect').attr('width',W).attr('height',H).attr('fill','transparent');
+  const cs=svg.selectAll('circle.z').data(D).join('circle').attr('class','z').attr('fill',d=>d.fill);
+  const lg=svg.selectAll('g.zl').data(D).join('g').attr('class','zl');
+  lg.append('line').attr('class','lead');lg.append('text').attr('class','zn');lg.append('text').attr('class','zv');
+  function render(v){const k=W/v[2];
+    cs.attr('cx',W/2-v[0]*k).attr('cy',d=>H/2+(d.cy-v[1])*k).attr('r',d=>d.r*k);
+    lg.each(function(d){const g=d3.select(this),sx=W/2-v[0]*k,sy=H/2+(d.cy-v[1])*k,sr=d.r*k;
+      if(sr>80){g.select('line').attr('opacity',0);
+        g.select('.zn').attr('x',sx).attr('y',sy-sr+48).attr('text-anchor','middle').attr('fill',d.dark?C.paper:C.stamp).attr('opacity',1).text(d.name);
+        g.select('.zv').attr('x',sx).attr('y',sy-sr+84).attr('text-anchor','middle').attr('fill',d.dark?C.paper:C.ink).attr('opacity',1).text(d.val+' tasks');}
+      else if(sr>2.5){const ax=sx+sr*0.71,ay=sy-sr*0.71,bx=Math.min(W-140,sx+sr+56),by=Math.max(34,sy-sr-56);
+        g.select('line').attr('x1',ax).attr('y1',ay).attr('x2',bx).attr('y2',by).attr('opacity',1);
+        g.select('.zn').attr('x',bx+8).attr('y',by-6).attr('text-anchor','start').attr('fill',C.stamp).attr('opacity',1).text(d.name);
+        g.select('.zv').attr('x',bx+8).attr('y',by+26).attr('text-anchor','start').attr('fill',C.ink).attr('opacity',1).text(d.val);}
+      else g.selectAll('line,text').attr('opacity',0);});}
+  let view=V.tam;render(view);
+  const focus=k=>d3.selectAll('#mkcards .mk').classed('focus',function(){return this.dataset.k===k;});focus(null);
+  function zoomTo(k,delay){const i=d3.interpolateZoom(view,V[k]);
+    return svg.transition('z').delay(delay).duration(Math.min(2300,Math.max(1200,i.duration*0.55))).ease(d3.easeCubicInOut)
+      .on('start',()=>focus(k)).tween('z',()=>t=>{view=i(t);render(view);});}
+  cleanups.push(()=>svg.interrupt('z'));
+  if(!still()){(async()=>{try{await zoomTo('sam',1100).end();await zoomTo('som',1300).end();await zoomTo('tam',2000).end();focus(null);}catch(e){}})();}
+  let idx=0;svg.on('click',()=>{if(still())return;idx=(idx+1)%3;svg.interrupt('z');zoomTo(['tam','sam','som'][idx],0);});
+};
+
+/* 11 competition: positioning map */
+B.competition=()=>{const svg=d3.select('#map');svg.selectAll('*').remove();const W=900,H=496;svg.attr('width',W).attr('height',H);
+  const x=d3.scaleLinear([0,1],[80,880]),y=d3.scaleLinear([0,1],[416,14]);
+  svg.append('line').attr('x1',x(0.5)).attr('x2',x(0.5)).attr('y1',y(0)).attr('y2',y(1)).attr('stroke',C.line).attr('stroke-dasharray','6 6').attr('stroke-width',2);
+  svg.append('line').attr('x1',x(0)).attr('x2',x(1)).attr('y1',y(0.5)).attr('y2',y(0.5)).attr('stroke',C.line).attr('stroke-dasharray','6 6').attr('stroke-width',2);
+  const defs=svg.append('defs');defs.append('marker').attr('id','axh').attr('viewBox','0 0 10 10').attr('refX',8).attr('refY',5).attr('markerWidth',7).attr('markerHeight',7).attr('orient','auto').append('path').attr('d','M0 0 L10 5 L0 10 z').attr('fill',C.ink);
+  svg.append('line').attr('x1',x(0)).attr('y1',y(0)).attr('x2',x(1)).attr('y2',y(0)).attr('stroke',C.ink).attr('stroke-width',3).attr('marker-end','url(#axh)');
+  svg.append('line').attr('x1',x(0)).attr('y1',y(0)).attr('x2',x(0)).attr('y2',y(1)).attr('stroke',C.ink).attr('stroke-width',3).attr('marker-end','url(#axh)');
+  svg.append('text').attr('class','axl').attr('x',(x(0)+x(1))/2).attr('y',H-24).attr('text-anchor','middle').text('Knows Indian government portals →');
+  svg.append('text').attr('class','axl').attr('transform','translate(34,'+((y(0)+y(1))/2)+') rotate(-90)').attr('text-anchor','middle').text('Finishes the task for the person →');
+  const P=[{n:'Agent frameworks',x:.13,y:.16,r:34,c:C.line,side:1},{n:'General AI browser agents',x:.2,y:.55,r:40,c:C.stampd,side:1},
+           {n:'DigiLocker, UMANG',x:.76,y:.24,r:40,c:C.violetd,side:-1},{n:'CSCs, local agents',sub:'in person',x:.62,y:.72,r:40,c:C.rust,side:1},
+           {n:'Saathi',sub:'remote, with proof',x:.9,y:.88,r:46,c:C.saffron,side:-1,me:1}];
+  const pulse=svg.append('circle').attr('cx',x(.9)).attr('cy',y(.88)).attr('r',46).attr('fill','none').attr('stroke',C.saffron).attr('stroke-width',3).attr('opacity',0);
+  const g=svg.selectAll('g.bb').data(P).join('g').attr('class','bb').attr('transform',d=>'translate('+x(d.x)+','+y(d.y)+')');
+  const c=g.append('circle').attr('r',d=>d.r).attr('fill',d=>d.c).attr('stroke',d=>d.me?C.ink:'none').attr('stroke-width',3);
+  g.append('text').attr('class','bn').attr('x',d=>d.side*(d.r+14)).attr('y',d=>d.sub?-4:8).attr('text-anchor',d=>d.side>0?'start':'end').text(d=>d.n);
+  g.filter(d=>d.sub).append('text').attr('class','bs').attr('x',d=>d.side*(d.r+14)).attr('y',26).attr('text-anchor',d=>d.side>0?'start':'end').text(d=>d.sub);
+  if(!still()){g.attr('opacity',0).transition().delay((d,i)=>250+i*200).duration(450).attr('opacity',1);
+    c.attr('r',0).transition().delay((d,i)=>250+i*200).duration(500).ease(d3.easeBackOut).attr('r',d=>d.r);
+    addTimer(el=>{if(el<1500)return;const p=((el-1500)%2600)/2600;pulse.attr('r',46+30*p).attr('opacity',0.7*(1-p));});}
+};
+
+/* 12 so what */
+B.sowhat=()=>{hours('#hours2',600,false);
+  const svg=d3.select('#bullets');svg.selectAll('*').remove();const W=860,rh=56,H=4*rh;svg.attr('width',W).attr('height',H);
+  const R=[{l:'Real tasks',v:5,t:50,max:55,txt:'5 now → 50'},{l:'Real users',v:5,t:20,max:22,txt:'5 now → 20'},
+           {l:'Tasks completed',v:100,t:90,max:100,txt:'100% now · go ≥ 90%'},{l:'Cost per task',v:2.46,t:5,max:6,txt:'₹2.46 now · cap ₹5'}];
+  const x0=220,tw=340;
+  const g=svg.selectAll('g.r').data(R).join('g').attr('class','r').attr('transform',(d,i)=>'translate(0,'+(i*rh)+')');
+  g.append('text').attr('class','bl1').attr('y',rh/2+8).text(d=>d.l);
+  g.append('rect').attr('x',x0).attr('y',rh/2-9).attr('width',tw).attr('height',18).attr('rx',9).attr('fill',C.paper2);
+  const bar=g.append('rect').attr('x',x0).attr('y',rh/2-9).attr('height',18).attr('rx',9).attr('fill',C.stamp).attr('width',0);
+  T(bar,(d,i)=>500+i*180,800).attr('width',d=>tw*d.v/d.max);
+  g.append('rect').attr('x',d=>x0+tw*d.t/d.max-3).attr('y',rh/2-17).attr('width',6).attr('height',34).attr('rx',3).attr('fill',C.saffron);
+  g.append('text').attr('class','bv').attr('x',x0+tw+22).attr('y',rh/2+8).text(d=>d.txt);
+};
+
+/* navigation */
+const notesEl=document.getElementById('notes'),countEl=document.getElementById('count'),barEl=document.querySelector('#bar i');
+function updateUI(){const inB=cur>=MAIN;countEl.textContent=inB?'Q&A '+(cur-MAIN+1)+' / '+(slides.length-MAIN):(cur+1)+' / '+MAIN;barEl.style.width=(inB?100:(cur+1)/MAIN*100)+'%';
+  const n=slides[cur].querySelector('.notes');notesEl.querySelector('p').textContent=n?n.textContent.trim():'';}
+function show(i){i=Math.max(0,Math.min(slides.length-1,i));cleanup();slides.forEach((s,j)=>s.classList.toggle('active',j===i));cur=i;
+  const s=slides[i];s.classList.remove('enter');void s.offsetWidth;if(!still())s.classList.add('enter');
+  const b=B[s.id];if(b)b(s);updateUI();if(location.hash!=='#'+(i+1))history.replaceState(null,'','#'+(i+1));}
+function go(d){const inB=cur>=MAIN;show(Math.max(inB?MAIN:0,Math.min(inB?slides.length-1:MAIN-1,cur+d)));}
+function toggleQA(){if(slides.length===MAIN)return;if(cur<MAIN){ret=cur;show(MAIN);}else show(ret);}
+function toggleNotes(){notesEl.hidden=!notesEl.hidden;}
+function toggleFS(){if(!document.fullscreenElement)document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();else document.exitFullscreen();}
+addEventListener('keydown',e=>{const k=e.key;if(e.target&&e.target.tagName==='INPUT')return;
+  if(['ArrowRight','PageDown',' ','Enter'].includes(k)){e.preventDefault();go(1);}
+  else if(['ArrowLeft','PageUp','Backspace'].includes(k)){e.preventDefault();go(-1);}
+  else if(k==='Home')show(0);else if(k==='End')show(MAIN-1);else if(k==='q'||k==='Q')toggleQA();
+  else if(k==='n'||k==='N')toggleNotes();else if(k==='f'||k==='F')toggleFS();});
+document.getElementById('prev').onclick=()=>go(-1);document.getElementById('next').onclick=()=>go(1);document.getElementById('qbtn').onclick=toggleQA;
+document.getElementById('nbtn').onclick=toggleNotes;document.getElementById('fbtn').onclick=toggleFS;
+let tx=null;addEventListener('touchstart',e=>{tx=e.touches[0].clientX;},{passive:true});
+addEventListener('touchend',e=>{if(tx==null)return;const dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>50)go(dx<0?1:-1);tx=null;});
+const ui=document.getElementById('ui');let idle;function wake(){ui.classList.remove('idle');clearTimeout(idle);idle=setTimeout(()=>ui.classList.add('idle'),2500);}
+addEventListener('mousemove',wake);wake();
+addEventListener('beforeprint',()=>{printing=true;cleanup();slides.forEach(s=>{s.classList.add('active');s.classList.remove('enter');const b=B[s.id];if(b)b(s);});});
+addEventListener('afterprint',()=>{printing=false;show(cur);});
+addEventListener('hashchange',()=>{const n=parseInt(location.hash.slice(1));if(n&&n-1!==cur)show(n-1);});
+show((parseInt(location.hash.slice(1))||1)-1);
+})();
+</script>
+</body>
+</html>
